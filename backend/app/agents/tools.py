@@ -14,6 +14,7 @@ import chess
 from app.services.errors import ExternalServiceError, InvalidFenError
 from app.services.fen import parse_fen
 from app.services.lichess import LichessExplorerService
+from app.services.notation import to_french
 from app.services.stockfish_engine import StockfishService
 
 logger = logging.getLogger(__name__)
@@ -123,6 +124,7 @@ async def execute_tool(name: str, tool_input: dict, ctx: ToolContext) -> tuple[s
             theory = await ctx.lichess.explore(board, max_moves=3, top_games=0)
             return _dump({
                 "move": san,
+                "move_fr": to_french(san),
                 "fen_after": board.fen(),
                 "in_theory": bool(theory.moves) or theory.total_games > 0,
                 "master_games_after_move": theory.total_games,
@@ -147,7 +149,7 @@ def _theory_summary(result) -> dict:
         "opening": result.opening.model_dump() if result.opening else None,
         "total_master_games": result.total_games,
         "moves": [
-            {"san": m.san, "games": m.games, "white_pct": m.white_pct, "draw_pct": m.draw_pct,
+            {"san": m.san, "san_fr": to_french(m.san), "games": m.games, "white_pct": m.white_pct, "draw_pct": m.draw_pct,
              "black_pct": m.black_pct, "opening": m.opening.name if m.opening else None}
             for m in result.moves
         ],

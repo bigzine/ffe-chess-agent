@@ -58,3 +58,22 @@ def test_invalid_fen_returns_422(client):
 
 def test_depth_out_of_range_returns_422(client):
     assert client.get(_url(START_FEN), params={"depth": 99}).status_code == 422
+
+
+@requires_stockfish
+def test_principal_variation_shows_the_blackburne_trap(client):
+    # 1.e4 e5 2.Nf3 Nc6 3.Bc4 Nd4 4.Nxe5? : la PV doit montrer 4...Qg5! (double attaque e5 / g2)
+    fen = "r1bqkbnr/pppp1ppp/8/4N3/2BnP3/8/PPPP1PPP/RNBQK2R b KQkq - 0 4"
+    body = client.get(_url(fen), params={"depth": 14, "lines": 2}).json()
+    assert body["side_to_move"] == "black"
+    assert body["best_move"]["san"] == "Qg5"
+    assert body["best_move"]["line"].startswith("4...Qg5")
+    assert body["score"]["value"] < 0  # point de vue des Blancs : avantage noir
+
+
+@requires_stockfish
+def test_line_in_french_with_material_balance(client):
+    fen = "r1bqkbnr/pppp1ppp/8/4N3/2BnP3/8/PPPP1PPP/RNBQK2R b KQkq - 0 4"
+    best = client.get(_url(fen), params={"depth": 14, "lines": 1}).json()["best_move"]
+    assert best["line_fr"].startswith("4...Dg5")
+    assert best["material_after_line"] is not None

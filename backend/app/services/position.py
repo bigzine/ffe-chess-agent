@@ -58,6 +58,20 @@ def ascii_board(board: chess.Board) -> str:
     return "\n".join(lines)
 
 
+def material_balance(board: chess.Board) -> int:
+    """Différence de matériel en points (positif = avantage blanc)."""
+    return sum(
+        _PIECE_VALUES[pt] * (len(board.pieces(pt, chess.WHITE)) - len(board.pieces(pt, chess.BLACK)))
+        for pt in _PIECE_VALUES
+    )
+
+
+def describe_balance(diff: int) -> str:
+    if diff == 0:
+        return "égalité matérielle"
+    return f"{'Blancs' if diff > 0 else 'Noirs'} +{abs(diff)}"
+
+
 def material_summary(board: chess.Board) -> str:
     parts, totals = [], {}
     for color, label in ((chess.WHITE, "Blancs"), (chess.BLACK, "Noirs")):
@@ -65,9 +79,24 @@ def material_summary(board: chess.Board) -> str:
         totals[color] = sum(_PIECE_VALUES[pt] * n for pt, n in counts.items())
         detail = ", ".join(f"{n} {_PIECE_NAMES_FR[pt]}" for pt, n in counts.items() if n)
         parts.append(f"{label} : {detail} (= {totals[color]} points)")
-    diff = totals[chess.WHITE] - totals[chess.BLACK]
-    balance = "égalité matérielle" if diff == 0 else f"{'Blancs' if diff > 0 else 'Noirs'} +{abs(diff)}"
-    return "; ".join(parts) + f" → {balance}"
+    return "; ".join(parts) + f" → {describe_balance(totals[chess.WHITE] - totals[chess.BLACK])}"
+
+
+_PIECE_LETTERS_FR = {chess.KING: "R", chess.QUEEN: "D", chess.ROOK: "T", chess.BISHOP: "F", chess.KNIGHT: "C",
+                     chess.PAWN: ""}
+
+
+def piece_list(board: chess.Board, color: chess.Color) -> str:
+    """Liste explicite des pièces et de leurs cases, en notation française (« Rg1, Dd1, Cf3, pions a2 b2… »).
+
+    Un LLM lit bien mieux une liste de cases qu'un échiquier ASCII : c'est la vue qui limite le plus
+    les erreurs du type « le pion e5 » alors qu'il a été échangé.
+    """
+    pieces = []
+    for pt in (chess.KING, chess.QUEEN, chess.ROOK, chess.BISHOP, chess.KNIGHT):
+        pieces += [f"{_PIECE_LETTERS_FR[pt]}{name}" for name in sorted(map(chess.square_name, board.pieces(pt, color)))]
+    pawns = sorted(map(chess.square_name, board.pieces(chess.PAWN, color)))
+    return ", ".join(pieces) + (f" ; pions : {' '.join(pawns)}" if pawns else " ; aucun pion")
 
 
 def describe_position(board: chess.Board) -> str:
@@ -89,6 +118,8 @@ def describe_position(board: chess.Board) -> str:
         f"Coups joués : {history or 'inconnus (position fournie par FEN)'}",
         "Échiquier (majuscules = Blancs, minuscules = Noirs, vu du côté du joueur au trait) :",
         ascii_board(board),
+        f"Pièces blanches : {piece_list(board, chess.WHITE)}",
+        f"Pièces noires : {piece_list(board, chess.BLACK)}",
         f"Matériel : {material_summary(board)}",
         f"Faits : {'; '.join(facts)}",
         f"Coups légaux ({len(legal)}) : {' '.join(legal)}",

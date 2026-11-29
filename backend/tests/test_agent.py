@@ -311,3 +311,12 @@ async def test_knowledge_falls_back_to_eco_family_when_no_article_for_position()
     graph, deps = make_graph(llm, rag=FakeRag([PASSAGE], relaxed_for_fen=True))
     await graph.ainvoke(initial_state())
     assert [("fen" in c, c.get("eco")) for c in deps.rag.calls] == [(True, None), (False, "B")]
+
+
+async def test_player_color_is_given_to_the_model():
+    llm = FakeLLM(response([text_block("ok")]), response([text_block("ok")]))
+    graph, _ = make_graph(llm)
+    await graph.ainvoke({**initial_state(), "player_color": "white"})
+    await graph.ainvoke(initial_state())
+    assert "L'élève joue les Blancs (c'est à son adversaire de jouer)." in llm.requests[0]["messages"][-1]["content"]
+    assert "on suppose qu'il joue les Noirs, le camp au trait" in llm.requests[1]["messages"][-1]["content"]

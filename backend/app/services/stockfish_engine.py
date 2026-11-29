@@ -15,8 +15,13 @@ from app.core.config import Settings
 from app.schemas.chess import EngineMove, EvaluationResponse, Score
 from app.services.errors import EngineUnavailableError
 from app.services.fen import side_to_move
+from app.services.notation import to_french
+from app.services.position import material_balance
 
 logger = logging.getLogger(__name__)
+
+# Longueur des variantes renvoyées : assez pour montrer un piège, sans noyer le LLM
+PV_MAX_PLIES = 8
 
 
 class StockfishService:
@@ -35,6 +40,9 @@ class StockfishService:
                         "Threads": self._settings.stockfish_threads,
                         "Hash": self._settings.stockfish_hash_mb,
                     },
+                    # Scores toujours du point de vue des Blancs (convention de l'API), quel que
+                    # soit le camp au trait (stockfish>=4 renvoie sinon le point de vue du trait)
+                    turn_perspective=False,
                 )
             except (FileNotFoundError, PermissionError, StockfishException) as exc:
                 raise EngineUnavailableError(
@@ -67,8 +75,9 @@ class StockfishService:
             try:
                 engine.set_depth(depth)
                 engine.set_fen_position(board.fen())
-                evaluation = engine.get_evaluation()
-                top = engine.get_top_moves(lines)
+                # Une seule recherche MultiPV : meilleurs coups + variantes principales (PV).
+                # Le score de la position est celui du meilleur coup.
+                top = engine.get_top_moves(lines, verbose=True)
             except StockfishException as exc:
                 # Le processus a planté : on le relancera à la prochaine requête
                 logger.exception("Stockfish a planté")
@@ -82,18 +91,39 @@ class StockfishService:
                 score = _score("mate", line["Mate"])
             else:
                 score = _score("cp", line.get("Centipawn") or 0)
-            top_moves.append(EngineMove(uci=line["Move"], san=board.san(move), score=score))
+            pv_san, material = _pv_to_san(board, line.get("PVMoves") or "")
+            top_moves.append(EngineMove(uci=line["Move"], san=board.san(move), score=score, line=pv_san,
+                                        line_fr=to_french(pv_san), material_after_line=material))
 
         return EvaluationResponse(
             **base,
-            score=_score(evaluation["type"], evaluation["value"]),
+            score=top_moves[0].score if top_moves else None,
             best_move=top_moves[0] if top_moves else None,
             top_moves=top_moves,
         )
 
 
+def _pv_to_san(board: chess.Board, pv: str, max_plies: int = PV_MAX_PLIES) -> tuple[str, int | None]:
+    """Variante principale UCI ('d8g5 c4f7 e8d8') -> SAN numérotée ('4...Qg5 5.Bxf7+ Kd8')
+    et bilan matériel en fin de variante (le LLM n'a pas à recompter les pièces)."""
+    replay = board.copy(stack=False)
+    moves = []
+    for uci in pv.split()[:max_plies]:
+        try:
+            move = chess.Move.from_uci(uci)
+        except ValueError:
+            break
+        if move not in replay.legal_moves:
+            break
+        moves.append(move)
+        replay.push(move)
+    if not moves:
+        return "", None
+    return board.variation_san(moves), material_balance(replay)
+
+
 def _score(kind: str, value: int) -> Score:
-    """Les valeurs renvoyées par la bibliothèque `stockfish` sont du point de vue des Blancs."""
+    """Valeurs du point de vue des Blancs (moteur configuré avec turn_perspective=False)."""
     if kind == "mate":
         return Score(type="mate", value=value, label=f"#{value}")
     return Score(type="cp", value=value, pawns=round(value / 100, 2), label=f"{value / 100:+.2f}")

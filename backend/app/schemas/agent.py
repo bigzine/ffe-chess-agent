@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import BaseModel, Field, model_validator
 
 from app.schemas.chess import EvaluationResponse, Opening, TheoryMove
@@ -12,6 +14,9 @@ class ChatRequest(BaseModel):
         "Permet à l'agent de connaître l'historique de la partie.",
     )
     message: str | None = Field(None, max_length=2000, description="Question de l'élève ; absente = analyse de la position")
+    player_color: Literal["white", "black"] | None = Field(
+        None, description="Camp joué par l'élève (orientation de l'échiquier) ; absent = camp au trait"
+    )
 
     @model_validator(mode="after")
     def _position_required(self):

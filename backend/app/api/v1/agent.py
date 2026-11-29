@@ -26,6 +26,7 @@ async def chat(body: ChatRequest, request: Request) -> ChatResponse:
         "session_id": session_id,
         "board": board,
         "question": (body.message or "").strip() or DEFAULT_QUESTION,
+        "player_color": body.player_color,
         "warnings": [],
     })
 

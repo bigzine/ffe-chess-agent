@@ -79,7 +79,7 @@ Documentation interactive de l'API : http://localhost:8000/docs
 |---------|-------|------|
 | GET | `/api/v1/healthcheck` | État de l'API |
 | GET | `/api/v1/moves/{fen}` | Coups théoriques (Lichess Opening Explorer). Hors théorie → repli Stockfish (champ `engine`) |
-| GET | `/api/v1/evaluate/{fen}` | Évaluation Stockfish : score en centipawns (point de vue des Blancs), meilleurs coups |
+| GET | `/api/v1/evaluate/{fen}` | Évaluation Stockfish : score en centipawns (point de vue des Blancs), meilleurs coups et variantes |
 | GET | `/api/v1/vector-search?q=…` | Recherche sémantique (RAG) dans les articles Wikichess indexés dans Milvus |
 | POST | `/api/v1/agent/chat` | **Agent coach** : question sur la position courante (LangGraph + Claude + outils) |
 | GET | `/api/v1/agent/sessions/{id}` | Historique d'une session d'entraînement (MongoDB) |
@@ -147,8 +147,8 @@ curl -X POST http://localhost:8000/api/v1/agent/chat -H "Content-Type: applicati
 ```
 
 Corps de la requête : `moves` (coups depuis la position initiale, UCI ou SAN — fourni par l'échiquier) et/ou
-`fen`, `message` (facultatif : sans question, l'agent analyse la position), `session_id` (pour poursuivre
-une conversation). Réponse : `reply` (texte du coach), `position` (FEN, PGN, ouverture, théorie ou non),
+`fen`, `message` (facultatif : sans question, l'agent analyse la position), `player_color` (`white` /
+`black` : camp de l'élève, sinon le camp au trait), `session_id` (pour poursuivre une conversation). Réponse : `reply` (texte du coach), `position` (FEN, PGN, ouverture, théorie ou non),
 `theory_moves`, `engine` (hors théorie), `sources` (liens Wikichess), `tool_calls`, `usage` (tokens),
 `warnings`.
 
@@ -173,9 +173,28 @@ START → load_history → gather_context → call_model ─(tool_use)→ run_to
 
 **Représentation de la position pour le LLM** — inspirée de la Kaggle Game Arena, où des LLM sans outils
 s'affrontent aux échecs : un LLM lit mal une FEN brute. Le prompt donne donc plusieurs vues de la même
-position (`app/services/position.py`) : FEN, échiquier ASCII orienté vers le joueur au trait, coups joués
-(PGN), matériel, échec/roques, et **la liste exhaustive des coups légaux** pour qu'il ne propose jamais un
-coup impossible. Les coups proposés par Claude dans ses appels d'outils sont revalidés par python-chess.
+position (`app/services/position.py`) : FEN, échiquier ASCII orienté vers le joueur au trait, **liste des
+pièces avec leur case**, coups joués (PGN), matériel, échec/roques, et **la liste exhaustive des coups légaux**
+pour qu'il ne propose jamais un coup impossible. Les coups proposés par Claude dans ses appels d'outils sont
+revalidés par python-chess.
+
+**Ce que le serveur calcule à la place du LLM** (constaté lors des essais réels, chaque point corrigeait une
+erreur du coach) :
+
+| Erreur observée du LLM | Correction déterministe |
+|------------------------|-------------------------|
+| Pièges inventés (« …Cxc2+ fourchette ») faute de connaître la suite | Variantes principales Stockfish (`line`, 8 demi-coups) fournies avec chaque coup |
+| « Tu as gagné un pion » alors que la variante perd une pièce | Bilan matériel calculé en fin de variante (`material_after_line`) |
+| Caractères cyrilliques en traduisant la notation (« Dе7 ») | Coups convertis en notation française côté serveur + nettoyage des homoglyphes |
+| « Le pion e5 » alors qu'il a été échangé | Liste explicite des pièces et de leurs cases |
+| « Tu es Noir » pour un élève qui joue les Blancs | Champ `player_color` transmis au LLM |
+| Doute sur le nom d'ouverture quand Lichess ne nomme pas la position | Règle de prompt : garder le nom donné plus tôt |
+
+**Limites observées** (Claude Haiku 5.5, effort `low`, ~10 à 15 s par réponse, < 0,01 $ par échange) :
+le coach reste globalement juste et ancré sur les données, mais commet encore de petites imprécisions
+(une capture mal notée, un coup laissé en notation anglaise). L'effort `medium` ne les supprime pas et
+double le temps de réponse ; un modèle plus puissant (`ANTHROPIC_MODEL=claude-sonnet-5-5`) est l'option
+à évaluer pour la version de production, au prix d'un coût par échange environ 20 fois plus élevé.
 
 **Garde-fous** : réponses en français pour des 10–18 ans, notation française (C, F, T, D, R), aucune
 variante ou évaluation inventée (uniquement les données fournies ou un outil), sources citées [1],

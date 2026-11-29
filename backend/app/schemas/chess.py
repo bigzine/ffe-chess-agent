@@ -27,6 +27,11 @@ class EngineMove(BaseModel):
     uci: str
     san: str
     score: Score
+    line: str = Field("", description="Variante principale du moteur en SAN, ex. '4...Qg5 5.Bxf7+ Kd8'")
+    line_fr: str = Field("", description="Même variante en notation française, ex. '4...Dg5 5.Fxf7+ Rd8'")
+    material_after_line: int | None = Field(
+        None, description="Bilan matériel en fin de variante, en points (positif = avantage blanc)"
+    )
 
 
 class EvaluationResponse(BaseModel):

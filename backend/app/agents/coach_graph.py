@@ -33,7 +33,8 @@ from app.schemas.chess import EvaluationResponse, ExplorerResult
 from app.services.conversation_store import ConversationStore
 from app.services.errors import ExternalServiceError
 from app.services.lichess import LichessExplorerService
-from app.services.position import describe_position
+from app.services.notation import clean_llm_text, to_french
+from app.services.position import describe_balance, describe_position
 from app.services.stockfish_engine import StockfishService
 
 logger = logging.getLogger(__name__)
@@ -49,6 +50,7 @@ class CoachState(TypedDict, total=False):
     session_id: str
     board: chess.Board
     question: str
+    player_color: str | None
     # Contexte collecté
     history: list[dict]
     theory: ExplorerResult | None
@@ -213,6 +215,7 @@ def build_coach_graph(
             reply = REFUSAL_REPLY
         elif state.get("last_response") is not None and reply is None:
             reply = "\n".join(b.text for b in state["last_response"].content if b.type == "text").strip() or None
+            reply = clean_llm_text(reply) if reply else None
             if stop_reason == "max_tokens" and reply:
                 reply += "\n\n(réponse tronquée)"
 
@@ -220,7 +223,7 @@ def build_coach_graph(
             board = state["board"]
             await store.save_turn(
                 state["session_id"],
-                user_doc={"content": state["question"], "fen": board.fen(),
+                user_doc={"content": state["question"], "fen": board.fen(), "player_color": state.get("player_color"),
                           "moves_uci": [m.uci() for m in board.move_stack]},
                 assistant_doc={"content": reply, "fen": board.fen(), "sources": state.get("sources", []),
                                "tool_calls": state.get("tool_calls", []), "usage": state.get("usage", {}),
@@ -260,7 +263,16 @@ def _initial_messages(state: CoachState) -> list[dict]:
 
 
 def build_turn_content(state: CoachState) -> str:
-    parts = [f"<position>\n{describe_position(state['board'])}\n</position>"]
+    board = state["board"]
+    to_move = "white" if board.turn == chess.WHITE else "black"
+    color = state.get("player_color")
+    label = {"white": "les Blancs", "black": "les Noirs"}
+    if color:
+        player = f"L'élève joue {label[color]}" + (" (c'est à lui de jouer)." if color == to_move
+                                                    else " (c'est à son adversaire de jouer).")
+    else:
+        player = f"Camp de l'élève non précisé : on suppose qu'il joue {label[to_move]}, le camp au trait."
+    parts = [f"<position>\n{player}\n{describe_position(board)}\n</position>"]
 
     theory = state.get("theory")
     if theory is None:
@@ -271,7 +283,7 @@ def build_turn_content(state: CoachState) -> str:
         lines = [f"Ouverture : {theory.opening.name} ({theory.opening.eco})" if theory.opening else "Ouverture : non nommée",
                  f"Parties de maîtres dans cette position : {theory.total_games}"]
         for m in theory.moves:
-            lines.append(f"- {m.san} : {m.games} parties ({round(100 * m.games / max(theory.total_games, 1))} %), "
+            lines.append(f"- {_fr(m.san)} : {m.games} parties ({round(100 * m.games / max(theory.total_games, 1))} %), "
                          f"Blancs {m.white_pct} % / nulle {m.draw_pct} % / Noirs {m.black_pct} %"
                          + (f", mène à : {m.opening.name}" if m.opening else ""))
         for g in theory.top_games:
@@ -281,7 +293,7 @@ def build_turn_content(state: CoachState) -> str:
     engine = state.get("engine")
     if engine is not None and engine.score is not None:
         lines = [f"Évaluation (profondeur {engine.depth}, point de vue des Blancs) : {engine.score.label}"]
-        lines += [f"- {m.san} : {m.score.label}" for m in engine.top_moves]
+        lines += [f"- {_fr(m.san)} : {m.score.label}" + _line_details(m) for m in engine.top_moves]
         parts.append("<moteur>\n" + "\n".join(lines) + "\n</moteur>")
     elif engine is not None and engine.game_over:
         parts.append(f"<moteur>Partie terminée : {engine.game_over}</moteur>")
@@ -294,6 +306,20 @@ def build_turn_content(state: CoachState) -> str:
 
     parts.append(f"<question>\n{state['question']}\n</question>")
     return "\n\n".join(parts)
+
+
+def _fr(san: str) -> str:
+    """Coup en notation française, suivi du SAN anglais à utiliser dans les outils s'il diffère."""
+    fr = to_french(san)
+    return fr if fr == san else f"{fr} [{san}]"
+
+
+def _line_details(m) -> str:
+    if not m.line_fr:
+        return ""
+    material = f" (bilan matériel en fin de variante : {describe_balance(m.material_after_line)})" \
+        if m.material_after_line is not None else ""
+    return f" ; variante : {m.line_fr}{material}"
 
 
 def _message(exc: Exception) -> str:

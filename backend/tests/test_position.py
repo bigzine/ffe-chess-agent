@@ -30,3 +30,12 @@ def test_description_contains_all_views_of_the_position():
 def test_check_is_reported():
     board = board_from_moves(["e4", "f5", "Qh5+"])
     assert "en échec" in describe_position(board)
+
+
+def test_piece_list_reflects_exchanges():
+    # 1.e4 e5 2.Nf3 Nc6 3.Bc4 Nd4 4.Nxd4 exd4 : le pion noir e5 est passé en d4
+    board = board_from_moves(["e4", "e5", "Nf3", "Nc6", "Bc4", "Nd4", "Nxd4", "exd4"])
+    text = describe_position(board)
+    assert "Pièces blanches : Re1, Dd1, Ta1, Th1, Fc1, Fc4, Cb1 ; pions : a2 b2 c2 d2 e4 f2 g2 h2" in text
+    assert "Pièces noires : Re8, Dd8, Ta8, Th8, Fc8, Ff8, Cg8 ; pions : a7 b7 c7 d4 d7 f7 g7 h7" in text
+    assert "égalité matérielle" in text
