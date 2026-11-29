@@ -1,0 +1,37 @@
+# Orchestration locale du POC FFE Chess Agent.
+# Étape 1 : seul le backend FastAPI est actif. Milvus, MongoDB et le frontend Angular
+# seront ajoutés aux étapes suivantes (squelettes commentés ci-dessous).
+
+services:
+  backend:
+    build:
+      context: ./backend
+    image: ffe-chess-agent/backend:0.1.0
+    container_name: ffe-backend
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      APP_NAME: ${APP_NAME:-ffe-chess-agent-api}
+      APP_VERSION: ${APP_VERSION:-0.1.0}
+      APP_ENV: ${APP_ENV:-development}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:4200}
+    ports:
+      - "${API_PORT:-8000}:8000"
+    restart: unless-stopped
+
+  # mongodb:
+  #   image: mongo:7.0
+  #   ports: ["${MONGO_PORT:-27017}:27017"]
+  #   volumes: [mongo_data:/data/db]
+
+  # milvus (standalone + etcd + minio) : à ajouter à l'étape RAG
+
+  # frontend:
+  #   build: ./frontend
+  #   ports: ["${FRONTEND_PORT:-4200}:80"]
+  #   depends_on: [backend]
+
+# volumes:
+#   mongo_data:

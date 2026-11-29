@@ -1,0 +1,27 @@
+# Environnement
+.env
+.venv/
+venv/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Node / Angular
+node_modules/
+dist/
+.angular/
+
+# Données locales des services
+volumes/
+data/
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
