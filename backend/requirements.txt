@@ -10,6 +10,9 @@ langgraph==1.0.10
 pymilvus==2.6.18
 sentence-transformers==4.1.0
 transformers==4.51.3
+# Agent : LLM Claude (SDK officiel Anthropic) + historique MongoDB
+anthropic==2.14.0
+pymongo==4.20.2
 # Tests
 pytest==8.3.4
 pytest-asyncio==0.25.0

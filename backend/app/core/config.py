@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     app_name: str = "ffe-chess-agent-api"
-    app_version: str = "0.3.0"
+    app_version: str = "0.4.0"
     app_env: str = "development"
     log_level: str = "info"
     # Liste séparée par des virgules, ex. "http://localhost:4200,http://127.0.0.1:4200"
@@ -56,6 +56,23 @@ class Settings(BaseSettings):
     # Score cosinus minimal pour qu'un passage soit jugé pertinent. Calibré sur le jeu de données :
     # requêtes hors sujet <= 0,29 ; requêtes courtes pertinentes en français >= 0,32.
     vector_search_min_score: float = 0.30
+
+    # --- Agent (LLM Claude) ---
+    # La clé est lue par le SDK Anthropic depuis ANTHROPIC_API_KEY (jamais écrite dans le code)
+    anthropic_api_key: str | None = None
+    anthropic_model: str = "claude-haiku-5-5"
+    # Effort de raisonnement : low suffit pour un coach conversationnel (plus rapide, moins cher)
+    anthropic_effort: Literal["low", "medium", "high", "xhigh", "max"] = "low"
+    anthropic_max_tokens: int = 16000
+    anthropic_timeout_seconds: float = 60.0
+    agent_max_tool_rounds: int = 4
+    agent_history_turns: int = 6
+    agent_engine_depth: int = 14
+
+    # --- MongoDB (historique des conversations) ---
+    mongo_uri: str = "mongodb://localhost:27017"
+    mongo_db: str = "ffe_chess_agent"
+    mongo_timeout_ms: int = 3000
 
     @property
     def cors_origins_list(self) -> list[str]:

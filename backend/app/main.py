@@ -2,14 +2,17 @@ import logging
 import threading
 from contextlib import asynccontextmanager
 
+import anthropic
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.agents.coach_graph import build_coach_graph
 from app.agents.vector_search_graph import build_vector_search_graph
 from app.api.v1 import api_router
 from app.core.config import get_settings
 from app.services.errors import ExternalServiceError, InvalidFenError
+from app.services.conversation_store import ConversationStore
 from app.services.embeddings import EmbeddingService
 from app.services.lichess import LichessExplorerService
 from app.services.stockfish_engine import StockfishService
@@ -28,6 +31,15 @@ async def lifespan(app: FastAPI):
     app.state.embedder = EmbeddingService(settings)
     app.state.vector_store = MilvusVectorStore(settings)
     app.state.vector_search_graph = build_vector_search_graph(app.state.embedder, app.state.vector_store)
+    # Agent coach : LLM Claude (SDK officiel) + historique MongoDB
+    app.state.llm = (
+        anthropic.AsyncAnthropic(timeout=settings.anthropic_timeout_seconds) if settings.anthropic_api_key else None
+    )
+    app.state.conversation_store = ConversationStore(settings)
+    app.state.coach_graph = build_coach_graph(
+        settings, app.state.llm, app.state.lichess, app.state.stockfish,
+        app.state.vector_search_graph, app.state.conversation_store,
+    )
     if settings.embedding_preload:
         # En arrière-plan : l'API répond (healthcheck) pendant le chargement du modèle
         threading.Thread(target=app.state.embedder.preload, daemon=True).start()
@@ -35,6 +47,9 @@ async def lifespan(app: FastAPI):
     await app.state.lichess.close()
     app.state.stockfish.close()
     app.state.vector_store.close()
+    await app.state.conversation_store.close()
+    if app.state.llm is not None:
+        await app.state.llm.close()
 
 
 app = FastAPI(
