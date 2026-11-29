@@ -30,3 +30,7 @@ class LichessUnavailableError(ExternalServiceError):
 
 class EngineUnavailableError(ExternalServiceError):
     status_code = 503
+
+
+class VectorStoreUnavailableError(ExternalServiceError):
+    status_code = 503

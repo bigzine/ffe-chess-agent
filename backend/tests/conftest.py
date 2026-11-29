@@ -1,6 +1,9 @@
 import os
 import shutil
 
+# Avant d'importer l'application : pas de chargement du modèle d'embedding pendant les tests
+os.environ["EMBEDDING_PRELOAD"] = "false"
+
 import httpx
 import pytest
 from fastapi.testclient import TestClient

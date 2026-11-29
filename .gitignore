@@ -25,3 +25,6 @@ data/
 .idea/
 .vscode/
 .DS_Store
+
+# Cache HTML du scraper Wikichess
+backend/datasets/wikichess/.cache/

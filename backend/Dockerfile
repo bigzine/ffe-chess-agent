@@ -13,15 +13,21 @@ RUN apt-get update \
 
 WORKDIR /app
 
+# PyTorch CPU uniquement (image beaucoup plus légère que la version CUDA)
+RUN pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 
 COPY pytest.ini .
 COPY app ./app
 COPY tests ./tests
+COPY scripts ./scripts
+COPY datasets ./datasets
 
 # Utilisateur non-root
-RUN useradd --create-home appuser
+RUN useradd --create-home appuser \
+    && mkdir -p /models/huggingface && chown -R appuser /models /app/datasets
 USER appuser
 
 EXPOSE 8000

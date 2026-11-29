@@ -1,6 +1,7 @@
 """Configuration de l'application, lue depuis les variables d'environnement."""
 
 from functools import lru_cache
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -9,7 +10,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     app_name: str = "ffe-chess-agent-api"
-    app_version: str = "0.2.0"
+    app_version: str = "0.3.0"
     app_env: str = "development"
     log_level: str = "info"
     # Liste séparée par des virgules, ex. "http://localhost:4200,http://127.0.0.1:4200"
@@ -34,6 +35,27 @@ class Settings(BaseSettings):
     stockfish_max_depth: int = 25
     stockfish_threads: int = 2
     stockfish_hash_mb: int = 64
+
+    # --- Milvus (base vectorielle) ---
+    milvus_uri: str = "http://localhost:19530"
+    milvus_token: str | None = None
+    milvus_collection: str = "wikichess_openings"
+    milvus_timeout_seconds: float = 10.0
+
+    # --- Embeddings (sentence-transformers) ---
+    embedding_model: str = "Qwen/Qwen3-Embedding-0.6B"
+    embedding_device: str = "cpu"
+    # float32 (référence) ou bfloat16 (2x moins de mémoire, qualité quasi identique)
+    embedding_dtype: Literal["float32", "bfloat16", "float16"] = "float32"
+    # Chargement du modèle au démarrage (en arrière-plan) pour éviter une 1re requête lente
+    embedding_preload: bool = False
+    embedding_batch_size: int = 8
+
+    # --- Recherche vectorielle ---
+    vector_search_default_top_k: int = 5
+    # Score cosinus minimal pour qu'un passage soit jugé pertinent. Calibré sur le jeu de données :
+    # requêtes hors sujet <= 0,29 ; requêtes courtes pertinentes en français >= 0,32.
+    vector_search_min_score: float = 0.30
 
     @property
     def cors_origins_list(self) -> list[str]:

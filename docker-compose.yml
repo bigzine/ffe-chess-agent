@@ -1,19 +1,19 @@
 # Orchestration locale du POC FFE Chess Agent.
-# Étape 1 : seul le backend FastAPI est actif. Milvus, MongoDB et le frontend Angular
-# seront ajoutés aux étapes suivantes (squelettes commentés ci-dessous).
+# Services actifs : backend FastAPI + Milvus (standalone, avec etcd et MinIO).
+# MongoDB et le frontend Angular seront ajoutés aux étapes suivantes.
 
 services:
   backend:
     build:
       context: ./backend
-    image: ffe-chess-agent/backend:0.2.0
+    image: ffe-chess-agent/backend:0.3.0
     container_name: ffe-backend
     env_file:
       - path: .env
         required: false
     environment:
       APP_NAME: ${APP_NAME:-ffe-chess-agent-api}
-      APP_VERSION: ${APP_VERSION:-0.2.0}
+      APP_VERSION: ${APP_VERSION:-0.3.0}
       APP_ENV: ${APP_ENV:-development}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:4200}
@@ -23,8 +23,84 @@ services:
       STOCKFISH_DEPTH: ${STOCKFISH_DEPTH:-15}
       STOCKFISH_THREADS: ${STOCKFISH_THREADS:-2}
       STOCKFISH_HASH_MB: ${STOCKFISH_HASH_MB:-64}
+      # Dans le réseau Docker, Milvus est joignable par son nom de service
+      MILVUS_URI: http://milvus:19530
+      MILVUS_COLLECTION: ${MILVUS_COLLECTION:-wikichess_openings}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-Qwen/Qwen3-Embedding-0.6B}
+      EMBEDDING_DEVICE: ${EMBEDDING_DEVICE:-cpu}
+      EMBEDDING_DTYPE: ${EMBEDDING_DTYPE:-bfloat16}
+      EMBEDDING_PRELOAD: ${EMBEDDING_PRELOAD:-true}
+      HF_HOME: /models/huggingface
+    volumes:
+      # Cache des modèles Hugging Face : téléchargés une seule fois
+      - hf_cache:/models/huggingface
     ports:
       - "${API_PORT:-8000}:8000"
+    depends_on:
+      milvus:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ------------------------------------------------------------------ Milvus
+  etcd:
+    image: quay.io/coreos/etcd:v3.5.25
+    container_name: ffe-milvus-etcd
+    environment:
+      ETCD_AUTO_COMPACTION_MODE: revision
+      ETCD_AUTO_COMPACTION_RETENTION: "1000"
+      ETCD_QUOTA_BACKEND_BYTES: "4294967296"
+      ETCD_SNAPSHOT_COUNT: "50000"
+    volumes:
+      - etcd_data:/etcd
+    command: etcd -advertise-client-urls=http://etcd:2379 -listen-client-urls http://0.0.0.0:2379 --data-dir /etcd
+    healthcheck:
+      test: ["CMD", "etcdctl", "endpoint", "health"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+    restart: unless-stopped
+
+  minio:
+    image: milvusdb/minio:RELEASE.2024-12-18T13-15-44Z  # miroir officiel Milvus (images MinIO retirées de Docker Hub)
+    container_name: ffe-milvus-minio
+    environment:
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minioadmin}
+    volumes:
+      - minio_data:/minio_data
+    command: minio server /minio_data --console-address ":9001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+    restart: unless-stopped
+
+  milvus:
+    image: milvusdb/milvus:v2.6.27
+    container_name: ffe-milvus
+    command: ["milvus", "run", "standalone"]
+    security_opt:
+      - seccomp:unconfined
+    environment:
+      ETCD_ENDPOINTS: etcd:2379
+      MINIO_ADDRESS: minio:9000
+      MINIO_ACCESS_KEY_ID: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_SECRET_ACCESS_KEY: ${MINIO_SECRET_KEY:-minioadmin}
+      MQ_TYPE: woodpecker
+    volumes:
+      - milvus_data:/var/lib/milvus
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9091/healthz"]
+      interval: 30s
+      start_period: 90s
+      timeout: 20s
+      retries: 3
+    ports:
+      - "${MILVUS_PORT:-19530}:19530"
+    depends_on:
+      - etcd
+      - minio
     restart: unless-stopped
 
   # mongodb:
@@ -32,12 +108,13 @@ services:
   #   ports: ["${MONGO_PORT:-27017}:27017"]
   #   volumes: [mongo_data:/data/db]
 
-  # milvus (standalone + etcd + minio) : à ajouter à l'étape RAG
-
   # frontend:
   #   build: ./frontend
   #   ports: ["${FRONTEND_PORT:-4200}:80"]
   #   depends_on: [backend]
 
-# volumes:
-#   mongo_data:
+volumes:
+  hf_cache:
+  etcd_data:
+  minio_data:
+  milvus_data:

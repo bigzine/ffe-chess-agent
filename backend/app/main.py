@@ -1,15 +1,19 @@
 import logging
+import threading
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.agents.vector_search_graph import build_vector_search_graph
 from app.api.v1 import api_router
 from app.core.config import get_settings
 from app.services.errors import ExternalServiceError, InvalidFenError
+from app.services.embeddings import EmbeddingService
 from app.services.lichess import LichessExplorerService
 from app.services.stockfish_engine import StockfishService
+from app.services.vector_store import MilvusVectorStore
 
 settings = get_settings()
 logging.basicConfig(level=settings.log_level.upper())
@@ -20,9 +24,17 @@ async def lifespan(app: FastAPI):
     # Services partagés : un client HTTP Lichess et un processus Stockfish par instance d'API
     app.state.lichess = LichessExplorerService(settings)
     app.state.stockfish = StockfishService(settings)
+    # RAG : modèle d'embedding + Milvus, orchestrés par un graphe LangGraph
+    app.state.embedder = EmbeddingService(settings)
+    app.state.vector_store = MilvusVectorStore(settings)
+    app.state.vector_search_graph = build_vector_search_graph(app.state.embedder, app.state.vector_store)
+    if settings.embedding_preload:
+        # En arrière-plan : l'API répond (healthcheck) pendant le chargement du modèle
+        threading.Thread(target=app.state.embedder.preload, daemon=True).start()
     yield
     await app.state.lichess.close()
     app.state.stockfish.close()
+    app.state.vector_store.close()
 
 
 app = FastAPI(

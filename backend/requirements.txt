@@ -4,6 +4,12 @@ pydantic-settings==2.7.1
 httpx==0.28.1
 chess==1.11.1
 stockfish==3.28.0
+# RAG : orchestration, base vectorielle, embeddings
+# (torch CPU est installé séparément dans le Dockerfile pour éviter les binaires CUDA)
+langgraph==1.0.10
+pymilvus==2.6.18
+sentence-transformers==4.1.0
+transformers==4.51.3
 # Tests
 pytest==8.3.4
 pytest-asyncio==0.25.0
