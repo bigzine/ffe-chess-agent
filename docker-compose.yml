@@ -6,17 +6,23 @@ services:
   backend:
     build:
       context: ./backend
-    image: ffe-chess-agent/backend:0.1.0
+    image: ffe-chess-agent/backend:0.2.0
     container_name: ffe-backend
     env_file:
       - path: .env
         required: false
     environment:
       APP_NAME: ${APP_NAME:-ffe-chess-agent-api}
-      APP_VERSION: ${APP_VERSION:-0.1.0}
+      APP_VERSION: ${APP_VERSION:-0.2.0}
       APP_ENV: ${APP_ENV:-development}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:4200}
+      LICHESS_API_TOKEN: ${LICHESS_API_TOKEN:-}
+      LICHESS_TIMEOUT_SECONDS: ${LICHESS_TIMEOUT_SECONDS:-5}
+      LICHESS_CACHE_TTL_SECONDS: ${LICHESS_CACHE_TTL_SECONDS:-3600}
+      STOCKFISH_DEPTH: ${STOCKFISH_DEPTH:-15}
+      STOCKFISH_THREADS: ${STOCKFISH_THREADS:-2}
+      STOCKFISH_HASH_MB: ${STOCKFISH_HASH_MB:-64}
     ports:
       - "${API_PORT:-8000}:8000"
     restart: unless-stopped
