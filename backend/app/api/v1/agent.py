@@ -44,6 +44,7 @@ async def chat(body: ChatRequest, request: Request) -> ChatResponse:
         theory_moves=theory.moves if theory else [],
         engine=final.get("engine"),
         sources=final.get("sources", []),
+        videos=final.get("videos", []),
         tool_calls=final.get("tool_calls", []),
         model=settings.anthropic_model,
         usage=final.get("usage", {}),

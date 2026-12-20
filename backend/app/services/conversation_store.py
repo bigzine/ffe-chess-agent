@@ -3,7 +3,8 @@
 Collections :
 - `sessions` : une session d'entraînement (créée au premier message), métadonnées et compteurs ;
 - `messages` : un document par tour (utilisateur ou agent), avec la position (FEN, coups joués),
-  les sources utilisées, les outils appelés et la consommation de tokens.
+  les sources utilisées, les outils appelés et la consommation de tokens ;
+- `youtube_cache` : recherches de vidéos (gérée par app.services.video_cache).
 
 Séparer les messages des sessions évite des documents qui grossissent sans limite et permet
 d'analyser facilement les positions les plus travaillées par les jeunes joueurs.
@@ -36,6 +37,7 @@ class ConversationStore:
         db = self._client[settings.mongo_db]
         self.sessions = db["sessions"]
         self.messages = db["messages"]
+        self.youtube_cache = db["youtube_cache"]
         self._indexes_ready = False
 
     async def close(self) -> None:

@@ -3,6 +3,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 
 from app.schemas.chess import EvaluationResponse, Opening, TheoryMove
+from app.schemas.video import Video
 
 
 class ChatRequest(BaseModel):
@@ -54,6 +55,7 @@ class ChatResponse(BaseModel):
     theory_moves: list[TheoryMove] = []
     engine: EvaluationResponse | None = None
     sources: list[Source] = []
+    videos: list[Video] = Field([], description="Vidéos YouTube proposées pour l'ouverture de la position")
     tool_calls: list[ToolCall] = []
     model: str
     usage: dict = {}

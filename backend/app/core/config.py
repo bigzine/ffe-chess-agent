@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     app_name: str = "ffe-chess-agent-api"
-    app_version: str = "0.4.0"
+    app_version: str = "0.5.0"
     app_env: str = "development"
     log_level: str = "info"
     # Liste séparée par des virgules, ex. "http://localhost:4200,http://127.0.0.1:4200"
@@ -68,6 +68,19 @@ class Settings(BaseSettings):
     agent_max_tool_rounds: int = 4
     agent_history_turns: int = 6
     agent_engine_depth: int = 14
+
+    # --- YouTube Data API v3 ---
+    youtube_api_key: str | None = None
+    youtube_timeout_seconds: float = 5.0
+    youtube_default_limit: int = 5
+    # En dessous de ce nombre de vidéos françaises pertinentes, on complète en anglais
+    youtube_min_results: int = 3
+    # 100 recherches par jour seulement : on garde les résultats une semaine
+    youtube_cache_ttl_days: int = 7
+    youtube_min_views: int = 1000
+    youtube_min_duration_seconds: int = 180  # écarte les Shorts
+    youtube_max_duration_seconds: int = 5400
+    agent_max_videos: int = 3
 
     # --- MongoDB (historique des conversations) ---
     mongo_uri: str = "mongodb://localhost:27017"

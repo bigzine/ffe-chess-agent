@@ -55,12 +55,16 @@ Vérification :
 
 ```bash
 curl http://localhost:8000/api/v1/healthcheck
-# {"status":"ok","service":"ffe-chess-agent-api","version":"0.4.0","environment":"development"}
+# {"status":"ok","service":"ffe-chess-agent-api","version":"0.5.0","environment":"development"}
 ```
 
 Clé du LLM : renseigner `ANTHROPIC_API_KEY` dans `.env` (jamais dans Git), puis `docker compose up -d backend`.
 Sans clé, l'agent répond quand même avec la théorie, le moteur et les sources, sans texte du coach
 (`reply: null` et un avertissement).
+
+Vidéos : créer une clé dans [Google Cloud](https://console.cloud.google.com) (activer « YouTube Data API v3 », puis
+Identifiants → Clé API, restreinte à cette API) et renseigner `YOUTUBE_API_KEY` dans `.env`. Sans clé, l'agent
+fonctionne sans vidéos et le signale dans `warnings`.
 
 Indexation de la base de connaissances (à faire une fois, les données persistent dans un volume Docker) :
 
@@ -81,6 +85,7 @@ Documentation interactive de l'API : http://localhost:8000/docs
 | GET | `/api/v1/moves/{fen}` | Coups théoriques (Lichess Opening Explorer). Hors théorie → repli Stockfish (champ `engine`) |
 | GET | `/api/v1/evaluate/{fen}` | Évaluation Stockfish : score en centipawns (point de vue des Blancs), meilleurs coups et variantes |
 | GET | `/api/v1/vector-search?q=…` | Recherche sémantique (RAG) dans les articles Wikichess indexés dans Milvus |
+| GET | `/api/v1/videos/{opening}` | Vidéos YouTube pédagogiques sur une ouverture (liens, lecteur intégrable, métadonnées) |
 | POST | `/api/v1/agent/chat` | **Agent coach** : question sur la position courante (LangGraph + Claude + outils) |
 | GET | `/api/v1/agent/sessions/{id}` | Historique d'une session d'entraînement (MongoDB) |
 
@@ -139,6 +144,31 @@ Le post-traitement applique le seuil de score et ne garde qu'un passage par arti
 - Certaines positions n'ont pas d'article Wikichess (ex. Gambit dame accepté).
 - Embeddings sur CPU en bfloat16 : ~0,7 s par requête, ~75 s pour indexer le corpus.
 
+### Vidéos YouTube
+
+```bash
+curl "http://localhost:8000/api/v1/videos/Sicilian%20Defense:%20Najdorf%20Variation?limit=3"
+```
+
+L'ouverture s'écrit en anglais (nom Lichess) ou en français (« gambit dame refusé »). Paramètres : `limit` (1 à 15,
+5 par défaut) et `lang` (`fr` par défaut, ou `en`). Chaque vidéo contient `url` (lien YouTube), `embed_url` (adresse
+pour une `<iframe>`, afin de la regarder dans l'interface), titre, chaîne, durée, vues, langue, miniature et score.
+
+1. **Requête** (`opening_names.py`) : nom de l'ouverture + variante + mots-clés pédagogiques. D'abord en français
+   (« défense sicilienne najdorf échecs ouverture explication cours »), puis en anglais (« … chess opening tutorial
+   explanation ») si la première recherche donne moins de 3 vidéos pertinentes.
+2. **Filtres** (`youtube.py`) : le titre doit nommer l'ouverture, la vidéo doit parler d'échecs (la série « The Queen's
+   Gambit » est écartée), durer 3 à 90 min, avoir au moins 1 000 vues, être publique, intégrable, disponible en
+   France et sans limite d'âge (public mineur, `safeSearch=strict`). Deux vidéos au plus par chaîne.
+3. **Classement** : variante demandée (40 %), langue, vocabulaire pédagogique du titre et popularité (20 % chacun).
+
+**Quota** : YouTube accorde 100 recherches (`search.list`) par jour et par projet ; une nouvelle ouverture en coûte 1 ou 2.
+Les résultats sont gardés 7 jours en mémoire et dans MongoDB (`youtube_cache`, supprimés après 30 jours). Quota épuisé :
+plus aucun appel avant minuit, heure du Pacifique ; l'API sert le cache même périmé, sinon `503` + `Retry-After`.
+
+**Aucune vidéo** : réponse `200` avec une liste vide, un `message` et `youtube_search_url` (recherche équivalente sur
+YouTube). S'il n'y a rien sur la variante, l'API propose des vidéos sur l'ouverture en général et le dit.
+
 ### Agent coach (LangGraph + Claude)
 
 ```bash
@@ -149,26 +179,28 @@ curl -X POST http://localhost:8000/api/v1/agent/chat -H "Content-Type: applicati
 Corps de la requête : `moves` (coups depuis la position initiale, UCI ou SAN — fourni par l'échiquier) et/ou
 `fen`, `message` (facultatif : sans question, l'agent analyse la position), `player_color` (`white` /
 `black` : camp de l'élève, sinon le camp au trait), `session_id` (pour poursuivre une conversation). Réponse : `reply` (texte du coach), `position` (FEN, PGN, ouverture, théorie ou non),
-`theory_moves`, `engine` (hors théorie), `sources` (liens Wikichess), `tool_calls`, `usage` (tokens),
+`theory_moves`, `engine` (hors théorie), `sources` (liens Wikichess), `videos` (liens YouTube), `tool_calls`, `usage` (tokens),
 `warnings`.
 
 **Graphe** (`app/agents/coach_graph.py`) :
 
 ```
-START → load_history → gather_context → call_model ─(tool_use)→ run_tools ─┐
-                                             ↑                             │
-                                             └─────────────────────────────┘
-                                        call_model ─(fin)→ save_history → END
+START → load_history → gather_context → find_videos → call_model ─(tool_use)→ run_tools ─┐
+                                                           ↑                             │
+                                                           └─────────────────────────────┘
+                                                      call_model ─(fin)→ save_history → END
 ```
 
 - `load_history` : derniers échanges de la session (MongoDB, collections `sessions` et `messages`).
 - `gather_context` : collecte **sans attendre le LLM** la théorie Lichess, puis les passages Wikichess
   (FEN exacte, sinon même famille ECO, guidés par le nom d'ouverture renvoyé par Lichess), et Stockfish
   si la position est hors théorie. Réponses plus rapides, moins de tokens, toujours ancrées sur des données.
+- `find_videos` : jusqu'à 3 vidéos sur l'ouverture (champ `videos` de la réponse). Si Lichess ne nomme pas la
+  position, on remonte jusqu'à 4 demi-coups pour retrouver l'ouverture.
 - `call_model` : **Claude Haiku 5.5** (SDK officiel `anthropic`, effort `low`, prompt système mis en cache).
 - `run_tools` : outils à schéma strict exécutés en parallèle — `analyze_move` (« et si je joue X ? » :
   coup joué, évalué par Stockfish, théorie ou non), `get_theory_moves`, `evaluate_position`,
-  `search_opening_knowledge`. Nombre de tours d'outils plafonné (`AGENT_MAX_TOOL_ROUNDS`).
+  `search_opening_knowledge`, `search_opening_videos` (« une vidéo sur la Française ? »). Nombre de tours d'outils plafonné (`AGENT_MAX_TOOL_ROUNDS`).
 - `save_history` : enregistre le tour (question, position, réponse, sources, outils, tokens).
 
 **Représentation de la position pour le LLM** — inspirée de la Kaggle Game Arena, où des LLM sans outils
@@ -228,6 +260,9 @@ backend/
 │       ├── embeddings.py       # Modèle sentence-transformers (chargé une fois)
 │       ├── vector_store.py     # Milvus : schéma, index HNSW, upsert, recherche
 │       ├── position.py         # Description de la position pour le LLM (FEN, ASCII, PGN, coups légaux)
+│       ├── youtube.py          # YouTube Data API v3 : recherche, filtres, classement, quota
+│       ├── video_cache.py      # Cache des vidéos (mémoire + MongoDB)
+│       ├── opening_names.py    # Noms d'ouvertures FR/EN → requêtes de recherche
 │       ├── conversation_store.py # Historique MongoDB
 │       └── errors.py           # Exceptions métier → codes HTTP
 ├── scripts/                # Scraping Wikichess et ingestion dans Milvus
@@ -256,5 +291,5 @@ docker compose run --rm backend pytest
 - [x] Étape 2 — Endpoints `/moves` (Lichess) et `/evaluate` (Stockfish)
 - [x] Étape 3 — RAG : Wikichess → chunks → embeddings → Milvus, endpoint `/vector-search` (LangGraph)
 - [x] Étape 4 — Agent LangGraph (Claude + outils Lichess / Stockfish / Milvus) et historique MongoDB
-- [ ] Recherche de vidéos YouTube
+- [x] Étape 5 — Vidéos YouTube : endpoint `/videos/{opening}` et nœud `find_videos` du graphe
 - [ ] Étude de conception : serveur MCP vidéo → FEN (note, architecture, faisabilité)

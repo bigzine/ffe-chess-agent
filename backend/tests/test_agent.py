@@ -10,6 +10,8 @@ from app.agents.coach_graph import build_coach_graph
 from app.agents.prompts import SYSTEM_PROMPT
 from app.core.config import Settings
 from app.schemas.chess import EvaluationResponse, ExplorerResult, Opening, Score, TheoryMove
+from app.schemas.video import Video, VideosResponse
+from app.services.errors import YouTubeQuotaError
 
 AFTER_E4 = ["e4"]
 AFTER_E4_FEN = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
@@ -105,10 +107,11 @@ PASSAGE = {"id": "wikichess_3#0", "article_id": "wikichess_3", "score": 0.61, "o
            "text": "The Sicilian Defence is the most popular response to 1.e4.", "url": "https://ficgs.com/wikichess_3.html"}
 
 
-def make_graph(llm, lichess=None, store=None, rag=None, stockfish=None, **settings):
+def make_graph(llm, lichess=None, store=None, rag=None, stockfish=None, videos=None, **settings):
     deps = SimpleNamespace(lichess=lichess or FakeLichess(SICILIAN), stockfish=stockfish or FakeStockfish(),
                            rag=rag or FakeRag([PASSAGE]), store=store or FakeStore())
-    graph = build_coach_graph(Settings(**settings), llm, deps.lichess, deps.stockfish, deps.rag, deps.store)
+    graph = build_coach_graph(Settings(**settings), llm, deps.lichess, deps.stockfish, deps.rag, deps.store,
+                              videos=videos)
     return graph, deps
 
 
@@ -320,3 +323,59 @@ async def test_player_color_is_given_to_the_model():
     await graph.ainvoke(initial_state())
     assert "L'élève joue les Blancs (c'est à son adversaire de jouer)." in llm.requests[0]["messages"][-1]["content"]
     assert "on suppose qu'il joue les Noirs, le camp au trait" in llm.requests[1]["messages"][-1]["content"]
+
+
+# ---------------------------------------------------------------------- Vidéos
+
+
+class FakeVideos:
+    def __init__(self, error: Exception | None = None):
+        self.error, self.calls = error, []
+
+    async def search(self, opening, limit=None, lang="fr"):
+        self.calls.append(opening)
+        if self.error:
+            raise self.error
+        video = Video(id=f"id{len(self.calls)}", title=f"Cours : {opening}", channel="Chaîne", url="https://www.youtube.com/watch?v=x",
+                      embed_url="https://www.youtube-nocookie.com/embed/x", duration_seconds=600, duration="10:00", score=0.9)
+        return VideosResponse(opening=opening, queries=[], count=1, videos=[video], youtube_search_url="")
+
+
+async def test_videos_are_proposed_for_the_current_opening():
+    videos = FakeVideos()
+    llm = FakeLLM(response([text_block("ok")]))
+    graph, deps = make_graph(llm, videos=videos)
+    final = await graph.ainvoke(initial_state())
+    assert videos.calls == ["King's Pawn Game"]
+    assert final["videos"][0]["title"] == "Cours : King's Pawn Game"
+    assert "<videos>\n- « Cours : King's Pawn Game » — Chaîne" in llm.requests[0]["messages"][-1]["content"]
+    assert deps.store.saved[0][2]["videos"][0]["id"] == "id1"
+
+
+async def test_videos_use_last_named_opening():
+    class Lichess(FakeLichess):
+        async def explore(self, board, **kwargs):
+            return SICILIAN if len(board.move_stack) == 1 else ExplorerResult(database="masters", total_games=0)
+
+    videos = FakeVideos()
+    graph, _ = make_graph(FakeLLM(response([text_block("ok")])), lichess=Lichess(), videos=videos)
+    await graph.ainvoke(initial_state(moves=["e4", "e5", "Ke2"]))
+    assert videos.calls == ["King's Pawn Game"]
+
+
+async def test_video_failure_only_adds_a_warning():
+    videos = FakeVideos(error=YouTubeQuotaError("Quota YouTube épuisé, réessayez plus tard."))
+    graph, _ = make_graph(FakeLLM(response([text_block("ok")])), videos=videos)
+    final = await graph.ainvoke(initial_state())
+    assert final["reply"] == "ok" and final["videos"] == []
+    assert any("Quota YouTube" in w for w in final["warnings"])
+
+
+async def test_video_tool_results_are_listed_first():
+    llm = FakeLLM(
+        response([tool_block("search_opening_videos", {"opening": "French Defense"})], stop_reason="tool_use"),
+        response([text_block("Regarde celle-ci.")]),
+    )
+    graph, _ = make_graph(llm, videos=FakeVideos())
+    final = await graph.ainvoke(initial_state("Une vidéo sur la Française ?"))
+    assert [v["title"] for v in final["videos"]] == ["Cours : French Defense", "Cours : King's Pawn Game"]

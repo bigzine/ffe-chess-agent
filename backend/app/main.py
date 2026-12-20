@@ -17,6 +17,8 @@ from app.services.embeddings import EmbeddingService
 from app.services.lichess import LichessExplorerService
 from app.services.stockfish_engine import StockfishService
 from app.services.vector_store import MilvusVectorStore
+from app.services.video_cache import VideoCache
+from app.services.youtube import YouTubeService
 
 settings = get_settings()
 logging.basicConfig(level=settings.log_level.upper())
@@ -36,9 +38,12 @@ async def lifespan(app: FastAPI):
         anthropic.AsyncAnthropic(timeout=settings.anthropic_timeout_seconds) if settings.anthropic_api_key else None
     )
     app.state.conversation_store = ConversationStore(settings)
+    # Vidéos YouTube : résultats mis en cache dans MongoDB (quota de 100 recherches par jour)
+    app.state.youtube = YouTubeService(settings, VideoCache(app.state.conversation_store.youtube_cache))
     app.state.coach_graph = build_coach_graph(
         settings, app.state.llm, app.state.lichess, app.state.stockfish,
         app.state.vector_search_graph, app.state.conversation_store,
+        videos=app.state.youtube,
     )
     if settings.embedding_preload:
         # En arrière-plan : l'API répond (healthcheck) pendant le chargement du modèle
@@ -47,6 +52,7 @@ async def lifespan(app: FastAPI):
     await app.state.lichess.close()
     app.state.stockfish.close()
     app.state.vector_store.close()
+    app.state.youtube.close()
     await app.state.conversation_store.close()
     if app.state.llm is not None:
         await app.state.llm.close()

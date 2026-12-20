@@ -7,7 +7,7 @@ python-chess avant d'appeler Lichess, Stockfish ou Milvus.
 
 import json
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import chess
 
@@ -16,6 +16,7 @@ from app.services.fen import parse_fen
 from app.services.lichess import LichessExplorerService
 from app.services.notation import to_french
 from app.services.stockfish_engine import StockfishService
+from app.services.youtube import YouTubeService
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +83,21 @@ TOOLS: list[dict] = [
         },
         "strict": True,
     },
+    {
+        "name": "search_opening_videos",
+        "description": (
+            "Cherche des vidéos YouTube pédagogiques sur une ouverture. À utiliser seulement si l'élève demande "
+            "des vidéos sur une ouverture ou une variante absente de <videos>. L'application affiche elle-même "
+            "les liens et le lecteur sous ta réponse."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {"opening": {"type": "string", "description": "Nom anglais, ex. 'Sicilian Defense: Najdorf Variation'"}},
+            "required": ["opening"],
+            "additionalProperties": False,
+        },
+        "strict": True,
+    },
 ]
 
 
@@ -92,6 +108,9 @@ class ToolContext:
     stockfish: StockfishService
     vector_search_graph: object
     engine_depth: int
+    videos: YouTubeService | None = None
+    max_videos: int = 3
+    found_videos: list[dict] = field(default_factory=list)  # à afficher sous la réponse
 
 
 class ToolError(Exception):
@@ -136,6 +155,21 @@ async def execute_tool(name: str, tool_input: dict, ctx: ToolContext) -> tuple[s
             final = await ctx.vector_search_graph.ainvoke({"query": tool_input["query"], "top_k": 3, "min_score": 0.3})
             passages = [_passage(r) for r in final["results"]]
             return _dump({"passages": passages}), [_source(r) for r in final["results"]]
+
+        if name == "search_opening_videos":
+            if ctx.videos is None:
+                raise ToolError("Recherche de vidéos indisponible.")
+            try:
+                result = await ctx.videos.search(tool_input["opening"], limit=ctx.max_videos)
+            except ValueError as exc:
+                raise ToolError(str(exc)) from exc
+            known = {v["id"] for v in ctx.found_videos}
+            ctx.found_videos.extend(v.model_dump() for v in result.videos if v.id not in known)
+            return _dump({
+                "opening": result.opening, "variation": result.variation, "message": result.message,
+                "videos": [{"title": v.title, "channel": v.channel, "duration": v.duration, "language": v.language}
+                           for v in result.videos],
+            }), []
 
         raise ToolError(f"Outil inconnu : {name}")
     except (InvalidFenError, ToolError) as exc:

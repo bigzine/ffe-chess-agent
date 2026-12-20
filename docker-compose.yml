@@ -6,14 +6,14 @@ services:
   backend:
     build:
       context: ./backend
-    image: ffe-chess-agent/backend:0.4.0
+    image: ffe-chess-agent/backend:0.5.0
     container_name: ffe-backend
     env_file:
       - path: .env
         required: false
     environment:
       APP_NAME: ${APP_NAME:-ffe-chess-agent-api}
-      APP_VERSION: ${APP_VERSION:-0.4.0}
+      APP_VERSION: ${APP_VERSION:-0.5.0}
       APP_ENV: ${APP_ENV:-development}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:4200}
@@ -35,6 +35,8 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-haiku-5-5}
       ANTHROPIC_EFFORT: ${ANTHROPIC_EFFORT:-low}
+      # Vidéos : API YouTube Data v3 (sans clé, l'agent fonctionne sans vidéos)
+      YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
       MONGO_URI: mongodb://mongodb:27017
       MONGO_DB: ${MONGO_DB:-ffe_chess_agent}
     volumes:

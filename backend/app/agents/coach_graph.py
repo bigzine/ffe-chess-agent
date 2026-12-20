@@ -1,8 +1,8 @@
 """Agent coach d'ouvertures : graphe LangGraph.
 
-    START → load_history → gather_context → call_model ──(tool_use)──→ run_tools ─┐
-                                                  ↑                               │
-                                                  └───────────────────────────────┘
+    START → load_history → gather_context → find_videos → call_model ──(tool_use)──→ run_tools ─┐
+                                                              ↑                               │
+                                                              └───────────────────────────────┘
                                          call_model ──(fin)──→ save_history → END
 
 - load_history   : derniers échanges de la session (MongoDB) ;
@@ -10,6 +10,7 @@
                    l'ouverture ; si la position est hors théorie, évaluation Stockfish.
                    Ces données sont collectées sans attendre
                    que le LLM les demande : réponse plus rapide, moins de tokens, toujours ancrée ;
+- find_videos    : vidéos YouTube sur l'ouverture (cache MongoDB, quota limité) ;
 - call_model     : Claude (SDK Anthropic) reçoit la position décrite « à la Kaggle Game Arena »
                    (FEN + échiquier + coups joués + coups légaux) et le contexte ;
 - run_tools      : exécute les outils demandés par Claude (coup envisagé, autre position, recherche) ;
@@ -36,6 +37,7 @@ from app.services.lichess import LichessExplorerService
 from app.services.notation import clean_llm_text, to_french
 from app.services.position import describe_balance, describe_position
 from app.services.stockfish_engine import StockfishService
+from app.services.youtube import YouTubeService
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +58,7 @@ class CoachState(TypedDict, total=False):
     theory: ExplorerResult | None
     engine: EvaluationResponse | None
     passages: list[dict]
+    videos: list[dict]
     warnings: list[str]
     # Boucle LLM
     llm_messages: list[dict]
@@ -76,6 +79,7 @@ def build_coach_graph(
     stockfish: StockfishService,
     vector_search_graph,
     store: ConversationStore,
+    videos: YouTubeService | None = None,
 ):
     # ------------------------------------------------------------------ Contexte
 
@@ -132,6 +136,35 @@ def build_coach_graph(
         ]
         return result
 
+    async def find_videos(state: CoachState) -> CoachState:
+        """Vidéos sur l'ouverture jouée. Une panne ou un quota épuisé n'empêche jamais le coach de répondre."""
+        if videos is None:
+            return {"videos": []}
+        theory = state.get("theory")
+        opening = theory.opening if theory else None
+        if opening is None and theory is not None:
+            opening = await last_named_opening(state["board"])
+        if opening is None:
+            return {"videos": []}
+        try:
+            found = await videos.search(opening.name, limit=settings.agent_max_videos)
+        except ExternalServiceError as exc:
+            return {"videos": [], "warnings": [*state.get("warnings", []), f"Vidéos indisponibles : {exc.message}"]}
+        return {"videos": [v.model_dump() for v in found.videos]}
+
+    async def last_named_opening(board: chess.Board, max_plies: int = 4):
+        """Lichess ne nomme pas toutes les positions : on remonte de quelques demi-coups."""
+        previous = board.copy()
+        for _ in range(min(max_plies, len(previous.move_stack))):
+            previous.pop()
+            try:
+                result = await lichess.explore(previous, max_moves=5, top_games=3)
+            except ExternalServiceError:
+                return None
+            if result.opening:
+                return result.opening
+        return None
+
     # ------------------------------------------------------------------ LLM
 
     async def call_model(state: CoachState) -> CoachState:
@@ -176,7 +209,8 @@ def build_coach_graph(
 
     async def run_tools(state: CoachState) -> CoachState:
         ctx = ToolContext(board=state["board"], lichess=lichess, stockfish=stockfish,
-                          vector_search_graph=vector_search_graph, engine_depth=settings.agent_engine_depth)
+                          vector_search_graph=vector_search_graph, engine_depth=settings.agent_engine_depth,
+                          videos=videos, max_videos=settings.agent_max_videos)
         blocks = [b for b in state["last_response"].content if b.type == "tool_use"]
 
         async def run(block):
@@ -199,6 +233,8 @@ def build_coach_graph(
             "rounds": state.get("rounds", 0) + 1,
             "tool_calls": tool_calls,
             "sources": sources,
+            # Vidéos demandées explicitement par l'élève en premier
+            "videos": _merge_videos(ctx.found_videos, state.get("videos", [])),
         }
 
     def route_after_model(state: CoachState) -> str:
@@ -226,6 +262,7 @@ def build_coach_graph(
                 user_doc={"content": state["question"], "fen": board.fen(), "player_color": state.get("player_color"),
                           "moves_uci": [m.uci() for m in board.move_stack]},
                 assistant_doc={"content": reply, "fen": board.fen(), "sources": state.get("sources", []),
+                               "videos": state.get("videos", []),
                                "tool_calls": state.get("tool_calls", []), "usage": state.get("usage", {}),
                                "model": settings.anthropic_model, "stop_reason": stop_reason},
             )
@@ -234,12 +271,14 @@ def build_coach_graph(
     graph = StateGraph(CoachState)
     graph.add_node("load_history", load_history)
     graph.add_node("gather_context", gather_context)
+    graph.add_node("find_videos", find_videos)
     graph.add_node("call_model", call_model)
     graph.add_node("run_tools", run_tools)
     graph.add_node("save_history", save_history)
     graph.add_edge(START, "load_history")
     graph.add_edge("load_history", "gather_context")
-    graph.add_edge("gather_context", "call_model")
+    graph.add_edge("gather_context", "find_videos")
+    graph.add_edge("find_videos", "call_model")
     graph.add_conditional_edges("call_model", route_after_model, ["run_tools", "save_history"])
     graph.add_edge("run_tools", "call_model")
     graph.add_edge("save_history", END)
@@ -304,6 +343,12 @@ def build_turn_content(state: CoachState) -> str:
                  for i, p in enumerate(passages, start=1)]
         parts.append("<connaissances>\n" + "\n".join(lines) + "\n</connaissances>")
 
+    videos = state.get("videos") or []
+    if videos:
+        lines = [f"- « {v['title']} » — {v['channel']} ({v['duration']}, langue : {v['language'] or 'inconnue'})"
+                 for v in videos]
+        parts.append("<videos>\n" + "\n".join(lines) + "\n</videos>")
+
     parts.append(f"<question>\n{state['question']}\n</question>")
     return "\n\n".join(parts)
 
@@ -320,6 +365,11 @@ def _line_details(m) -> str:
     material = f" (bilan matériel en fin de variante : {describe_balance(m.material_after_line)})" \
         if m.material_after_line is not None else ""
     return f" ; variante : {m.line_fr}{material}"
+
+
+def _merge_videos(first: list[dict], others: list[dict]) -> list[dict]:
+    merged = {v["id"]: v for v in others}
+    return [*first, *(v for i, v in merged.items() if i not in {f["id"] for f in first})]
 
 
 def _message(exc: Exception) -> str:

@@ -34,3 +34,19 @@ class EngineUnavailableError(ExternalServiceError):
 
 class VectorStoreUnavailableError(ExternalServiceError):
     status_code = 503
+
+
+class YouTubeNotConfiguredError(ExternalServiceError):
+    status_code = 503
+
+
+class YouTubeQuotaError(ExternalServiceError):
+    status_code = 503
+
+
+class YouTubeTimeoutError(ExternalServiceError):
+    status_code = 504
+
+
+class YouTubeUnavailableError(ExternalServiceError):
+    status_code = 502
