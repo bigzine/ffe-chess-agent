@@ -1,0 +1,54 @@
+:host { display: flex; flex-direction: column; min-height: 100dvh; }
+
+.top {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  padding: 12px 28px; background: var(--ink); color: var(--paper);
+  h1 { font-size: 22px; margin: 0; }
+  h1 span { color: var(--brass); }
+}
+
+fieldset {
+  display: flex; align-items: center; gap: 4px; border: 0; margin: 0; padding: 0;
+  legend { float: left; padding: 0 8px 0 0; color: #c3cec7; }
+  label { padding: 7px 14px; border-radius: 8px; cursor: pointer; font-weight: 600; }
+  label:hover { background: #26403a; }
+  label.selected { background: var(--brass); color: var(--ink); }
+  label:focus-within { outline: 2px solid var(--paper); outline-offset: 2px; }
+}
+
+main {
+  flex: 1; min-height: 0; width: 100%; max-width: 1400px; margin: 0 auto; padding: 20px 28px;
+  display: grid; gap: 36px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.play { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+
+.opening {
+  display: flex; align-items: baseline; gap: 10px; min-height: 28px;
+  strong { font: 600 19px/1.3 var(--display); min-width: 0; }
+  .eco { font-weight: 600; color: var(--brass-ink); }
+  .turn { margin-left: auto; color: var(--soft); white-space: nowrap; }
+}
+
+.advice { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+
+.tabs {
+  display: flex; justify-content: space-between; align-items: center; margin-top: 18px; border-bottom: 1px solid var(--line);
+  [role='tab'] { border: 0; background: none; padding: 10px 2px; margin-right: 24px; font: 600 18px var(--display); color: var(--soft); border-bottom: 3px solid transparent; margin-bottom: -1px; }
+  [role='tab'][aria-selected='true'] { color: var(--ink); border-color: var(--brass); }
+  .clear { border: 0; background: none; color: var(--soft); text-decoration: underline; text-underline-offset: 3px; }
+}
+
+.panel { flex: 1; min-height: 0; display: flex; }
+.panel[hidden] { display: none; }
+
+// Grand écran : tout tient dans la fenêtre, seule la conversation défile
+@media (min-width: 1024px) {
+  :host { height: 100dvh; }
+  main { grid-template-columns: min(52%, calc(100dvh - 270px)) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+}
+
+@media (max-width: 1023px) {
+  main { grid-template-columns: minmax(0, 1fr); padding: 16px; gap: 24px; max-width: 720px; }
+  .top { padding: 12px 16px; }
+}

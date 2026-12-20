@@ -1,6 +1,6 @@
 # Orchestration locale du POC FFE Chess Agent.
-# Services actifs : backend FastAPI (agent LangGraph), Milvus (standalone, avec etcd et MinIO)
-# et MongoDB (historique des conversations). Le frontend Angular sera ajouté ensuite.
+# Services : frontend Angular (nginx), backend FastAPI (agent LangGraph), Milvus (standalone, avec
+# etcd et MinIO) et MongoDB (historique des conversations).
 
 services:
   backend:
@@ -129,10 +129,17 @@ services:
       start_period: 20s
     restart: unless-stopped
 
-  # frontend:
-  #   build: ./frontend
-  #   ports: ["${FRONTEND_PORT:-4200}:80"]
-  #   depends_on: [backend]
+  # ------------------------------------------------------------------ Interface Angular
+  frontend:
+    build:
+      context: ./frontend
+    image: ffe-chess-agent/frontend:0.1.0
+    container_name: ffe-frontend
+    ports:
+      - "${FRONTEND_PORT:-4200}:8080"
+    depends_on:
+      - backend
+    restart: unless-stopped
 
 volumes:
   hf_cache:

@@ -1,0 +1,44 @@
+<header class="top">
+  <h1>Coach d'ouvertures <span>FFE</span></h1>
+  <fieldset>
+    <legend>Je joue les</legend>
+    @for (side of sides; track side.value) {
+      <label [class.selected]="game.playerColor() === side.value">
+        <input type="radio" name="side" class="sr-only" [checked]="game.playerColor() === side.value" (change)="game.playerColor.set(side.value)" />
+        {{ side.label }}
+      </label>
+    }
+  </fieldset>
+</header>
+
+<main>
+  <section class="play" aria-label="Échiquier">
+    <div class="opening" aria-live="polite">
+      @if (position.opening(); as opening) {
+        <span class="eco">{{ opening.eco }}</span> <strong>{{ opening.name }}</strong>
+      } @else {
+        <strong>Position de départ</strong>
+      }
+      <span class="turn">{{ game.result() ?? (game.turn() === 'white' ? 'Trait aux Blancs' : 'Trait aux Noirs') }}</span>
+    </div>
+    <app-board />
+    <app-move-list />
+  </section>
+
+  <section class="advice" aria-label="Recommandations">
+    <app-suggestions />
+    <div class="tabs">
+      <div role="tablist" aria-label="Aide">
+        <button type="button" role="tab" id="tab-coach" aria-controls="panel-coach" [attr.aria-selected]="tab() === 'coach'" (click)="tab.set('coach')">Coach</button>
+        <button type="button" role="tab" id="tab-videos" aria-controls="panel-videos" [attr.aria-selected]="tab() === 'videos'" (click)="tab.set('videos')">Vidéos</button>
+      </div>
+      @if (tab() === 'coach' && !chat.isEmpty()) {
+        <button type="button" class="clear" (click)="chat.clear()">Nouvelle conversation</button>
+      }
+    </div>
+    <div class="panel" id="panel-coach" role="tabpanel" aria-labelledby="tab-coach" [hidden]="tab() !== 'coach'"><app-chat-panel /></div>
+    <div class="panel" id="panel-videos" role="tabpanel" aria-labelledby="tab-videos" [hidden]="tab() !== 'videos'"><app-video-panel [active]="tab() === 'videos'" /></div>
+  </section>
+</main>
+
+<app-video-dialog />

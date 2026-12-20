@@ -17,7 +17,7 @@ L'agent guide le joueur sur un échiquier interactif en s'appuyant sur :
 
 | Couche        | Technologie                          |
 |---------------|--------------------------------------|
-| Frontend      | Angular + ngx-chessboard             |
+| Frontend      | Angular 21 + ngx-chess-board         |
 | Backend / API | FastAPI (Python 3.12)                |
 | Orchestration | LangGraph + Claude Haiku 5.5         |
 | Vectoriel     | Milvus 2.6 + Qwen3-Embedding-0.6B    |
@@ -36,7 +36,7 @@ ffe-chess-agent/
 │   ├── tests/
 │   ├── Dockerfile
 │   └── requirements.txt
-├── frontend/           # Application Angular (à venir)
+├── frontend/           # Application Angular, servie par nginx
 ├── docs/               # Note d'étude MCP, schémas d'architecture, faisabilité
 ├── docker-compose.yml
 └── .env.example
@@ -51,7 +51,7 @@ cp .env.example .env
 docker compose up --build
 ```
 
-Vérification :
+Interface : http://localhost:4200 (port modifiable avec `FRONTEND_PORT`). Vérification de l'API :
 
 ```bash
 curl http://localhost:8000/api/v1/healthcheck
@@ -76,6 +76,45 @@ docker compose exec backend python -m scripts.ingest_wikichess --recreate
 > Docker Desktop doit disposer d'au moins 6 Go de RAM (Milvus + modèle en bfloat16).
 
 Documentation interactive de l'API : http://localhost:8000/docs
+
+## Interface Angular
+
+- **Échiquier** (ngx-chess-board) : glisser ou cliquer, retourner en choisissant son camp, naviguer dans la partie
+  (boutons, flèches ← →, clic sur un coup).
+- **Coups conseillés** : coups de maîtres avec leur fréquence et leurs résultats ; hors théorie, coups et scores
+  Stockfish. Un clic joue le coup.
+- **Coach** : explication de la position ou réponse à une question, avec sources Wikichess et vidéos.
+- **Vidéos** : vidéos sur l'ouverture en cours, lues dans la page ou ouvertes sur YouTube.
+
+```
+frontend/src/app/
+├── core/
+│   ├── coach-api.ts       # HttpClient : appels, cache, délais maximaux, messages d'erreur
+│   ├── game.store.ts      # Partie en cours (chess.js) : seule source de vérité
+│   ├── position.store.ts  # Coups conseillés pour la position affichée
+│   └── chat.store.ts      # Conversation avec le coach
+└── components/            # Échiquier, coups joués, coups conseillés, coach, vidéos, lecteur
+```
+
+**Synchronisation** : l'échiquier, les conseils et le coach lisent tous `GameStore`. La position change → les conseils
+précédents disparaissent aussitôt et leur requête est annulée. Une réponse du coach reste rattachée à la position de la
+question (« après 3.Fc4 ») ; un clic y ramène l'échiquier. Un test compare l'échiquier à chess.js sur des parties aléatoires.
+
+**Appels évités** : attente de 250 ms après le dernier coup, cache par position et par ouverture, vidéos cherchées
+seulement quand l'onglet est ouvert (quota YouTube), coach appelé uniquement à la demande, une question à la fois.
+
+**Chargement et pannes** : états de chargement, délai maximal (20 s, 120 s pour le coach), annulation, message en français
+et bouton pour réessayer.
+
+**Version de ngx-chess-board** : la 3.0.0 publiée sur npm ne contient que des sources non compilées. Le projet utilise donc la
+2.2.3, prévue pour Angular 13 mais compatible à la compilation avec Angular 21 (d'où `legacy-peer-deps` dans `.npmrc`).
+
+Développement avec rechargement automatique (l'API doit tourner ; arrêter d'abord le conteneur `frontend`) :
+
+```bash
+docker compose stop frontend
+cd frontend && npm ci && npm start
+```
 
 ## Endpoints
 
@@ -269,7 +308,7 @@ backend/
 └── datasets/wikichess/     # Jeu de données collecté (JSON versionné)
 ```
 
-Services Docker : `backend`, `milvus` (+ `etcd`, `minio`), `mongodb`. Dans le réseau Docker, l'API joint Milvus
+Services Docker : `frontend` (nginx, qui relaie `/api` vers l'API), `backend`, `milvus` (+ `etcd`, `minio`), `mongodb`. Dans le réseau Docker, l'API joint Milvus
 par son nom de service (`MILVUS_URI=http://milvus:19530`) et attend qu'il soit *healthy* pour démarrer.
 
 ## Configuration
@@ -282,14 +321,15 @@ avec d'autres services locaux.
 
 ```bash
 docker compose run --rm backend pytest
+cd frontend && npm ci && npm test
 ```
 
 ## Feuille de route
 
 - [x] Étape 1 — Environnement : structure, Git, Docker Compose, healthcheck FastAPI
-- [ ] Échiquier interactif Angular (ngx-chessboard)
 - [x] Étape 2 — Endpoints `/moves` (Lichess) et `/evaluate` (Stockfish)
 - [x] Étape 3 — RAG : Wikichess → chunks → embeddings → Milvus, endpoint `/vector-search` (LangGraph)
 - [x] Étape 4 — Agent LangGraph (Claude + outils Lichess / Stockfish / Milvus) et historique MongoDB
 - [x] Étape 5 — Vidéos YouTube : endpoint `/videos/{opening}` et nœud `find_videos` du graphe
+- [x] Étape 6 — Interface Angular : échiquier interactif, coups conseillés, coach et vidéos
 - [ ] Étude de conception : serveur MCP vidéo → FEN (note, architecture, faisabilité)
