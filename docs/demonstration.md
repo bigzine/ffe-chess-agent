@@ -10,7 +10,7 @@ La veille :
 
 - [ ] `git pull`, puis `docker compose up -d --build --wait`
 - [ ] Dérouler tout le scénario une fois : les vidéos restent en cache 7 jours et ne consommeront plus de quota
-- [ ] Vérifier le crédit du compte Anthropic (moins de 0,01 $ par question)
+- [ ] Vérifier le crédit du compte Anthropic (environ 0,02 $ par question)
 
 Une demi-heure avant :
 
@@ -70,7 +70,7 @@ Bouton **Mat de Légal**
 | Question | Réponse |
 |----------|---------|
 | Le coach peut-il se tromper ? | Oui. Les coups et les scores viennent de Lichess et de Stockfish ; le texte, rédigé par un modèle de langage, contient parfois des imprécisions. Une relecture par des entraîneurs est à prévoir avant usage réel. |
-| Combien ça coûte ? | Moins de 0,01 $ par question au coach. Le reste est gratuit, dans les limites de YouTube (100 recherches par jour). |
+| Combien ça coûte ? | Environ 0,02 $ par question au coach. Le reste est gratuit, dans les limites de YouTube (100 recherches par jour). |
 | Les données sont-elles conservées ? | Oui, dans des volumes Docker, sur la machine. Les questions et les positions sont envoyées à Anthropic pour générer les réponses. |
 | Pourquoi les noms d'ouvertures sont-ils en anglais ? | Ils viennent de Lichess. Les traduire fait partie des améliorations possibles. |
 
