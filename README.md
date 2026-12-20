@@ -19,7 +19,7 @@ L'agent guide le joueur sur un échiquier interactif en s'appuyant sur :
 |---------------|--------------------------------------|
 | Frontend      | Angular 21 + ngx-chess-board         |
 | Backend / API | FastAPI (Python 3.12)                |
-| Orchestration | LangGraph + Claude Haiku 5.5         |
+| Orchestration | LangGraph + Claude Sonnet 5.5        |
 | Vectoriel     | Milvus 2.6 + Qwen3-Embedding-0.6B    |
 | Documents     | MongoDB                              |
 | Déploiement   | Docker Compose                       |
@@ -233,7 +233,7 @@ START → load_history → gather_context → find_videos → call_model ─(too
   si la position est hors théorie. Réponses plus rapides, moins de tokens, toujours ancrées sur des données.
 - `find_videos` : jusqu'à 3 vidéos sur l'ouverture (champ `videos` de la réponse). Si Lichess ne nomme pas la
   position, on remonte jusqu'à 4 demi-coups pour retrouver l'ouverture.
-- `call_model` : **Claude Haiku 5.5** (SDK officiel `anthropic`, effort `low`, prompt système mis en cache).
+- `call_model` : **Claude Sonnet 5.5** (SDK officiel `anthropic`, effort `low`, prompt système mis en cache).
 - `run_tools` : outils à schéma strict exécutés en parallèle — `analyze_move` (« et si je joue X ? » :
   coup joué, évalué par Stockfish, théorie ou non), `get_theory_moves`, `evaluate_position`,
   `search_opening_knowledge`, `search_opening_videos` (« une vidéo sur la Française ? »). Nombre de tours d'outils plafonné (`AGENT_MAX_TOOL_ROUNDS`).
@@ -258,11 +258,21 @@ erreur du coach) :
 | « Tu es Noir » pour un élève qui joue les Blancs | Champ `player_color` transmis au LLM |
 | Doute sur le nom d'ouverture quand Lichess ne nomme pas la position | Règle de prompt : garder le nom donné plus tôt |
 
-**Limites observées** (Claude Haiku 5.5, effort `low`, ~10 à 15 s par réponse, < 0,01 $ par échange) :
-le coach reste globalement juste et ancré sur les données, mais commet encore de petites imprécisions
-(une capture mal notée, un coup laissé en notation anglaise). L'effort `medium` ne les supprime pas et
-double le temps de réponse ; un modèle plus puissant (`ANTHROPIC_MODEL=claude-sonnet-5-5`) est l'option
-à évaluer pour la version de production, au prix d'un coût par échange environ 20 fois plus élevé.
+**Faits calculés pour chaque coup** (`app/services/move_facts.py`) : python-chess indique au LLM ce que chaque
+coup candidat attaque, défend, contrôle, ouvre ou bloque, ainsi que les pièces attaquées et les clouages. Sans
+cela, le modèle devinait et se trompait (« 3.Cd2 ne bloque pas le fou c1 »).
+
+**Limites observées** — 10 questions d'ouverture relues à la main, effort `low`, ~8 à 10 s par réponse. Réponses
+contenant au moins une affirmation fausse sur l'échiquier :
+
+| Version | Réponses fautives | Coût estimé par réponse |
+| --- | --- | --- |
+| Claude Haiku 5.5, sans les faits | au moins 5 sur 10 | ~0,001 $ |
+| Claude Haiku 5.5, avec les faits | 4 sur 10 | ~0,001 $ |
+| Claude Sonnet 5.5, avec les faits | 1 sur 10 | ~0,02 $ |
+
+L'échantillon est petit et la relecture a été faite par un LLM, pas par un entraîneur. Sonnet est donc
+le modèle par défaut ; `ANTHROPIC_MODEL=claude-haiku-5-5` dans `.env` réduit le coût, avec plus d'erreurs.
 
 **Garde-fous** : réponses en français pour des 10–18 ans, notation française (C, F, T, D, R), aucune
 variante ou évaluation inventée (uniquement les données fournies ou un outil), sources citées [1],
@@ -296,6 +306,7 @@ backend/
 │       ├── embeddings.py       # Modèle sentence-transformers (chargé une fois)
 │       ├── vector_store.py     # Milvus : schéma, index HNSW, upsert, recherche
 │       ├── position.py         # Description de la position pour le LLM (FEN, ASCII, PGN, coups légaux)
+│       ├── move_facts.py       # Faits vérifiés sur chaque coup (attaque, défend, ouvre, bloque)
 │       ├── youtube.py          # YouTube Data API v3 : recherche, filtres, classement, quota
 │       ├── video_cache.py      # Cache des vidéos (mémoire + MongoDB)
 │       ├── opening_names.py    # Noms d'ouvertures FR/EN → requêtes de recherche
@@ -330,4 +341,4 @@ cd frontend && npm ci && npm test
 - [x] Étape 5 — Vidéos YouTube : endpoint `/videos/{opening}` et nœud `find_videos` du graphe
 - [x] Étape 6 — Interface Angular : échiquier interactif, coups conseillés, coach et vidéos
 - [x] Étape 7 — Conteneurisation complète, installation vérifiée à neuf, scénario de démonstration
-- [ ] Étude de conception : serveur MCP vidéo → FEN (note, architecture, faisabilité)
+- [x] Étude de conception : serveur MCP vidéo → FEN ([note de 10 pages](docs/etude-analyse-video-mcp.pdf))

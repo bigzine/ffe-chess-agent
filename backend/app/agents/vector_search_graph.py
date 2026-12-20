@@ -5,7 +5,7 @@
                                       +---- relax_filters <----+  (aucun résultat ET filtres actifs)
 
 - build_filter : traduit les filtres (code ECO, FEN exacte) en expression Milvus ;
-- embed_query  : vectorise la question (modèle sentence-transformers) ;
+- embed_query  : ajoute le nom anglais de l'ouverture citée, puis vectorise la question ;
 - search       : recherche des plus proches voisins dans Milvus ;
 - postprocess  : seuil de score + un seul passage par article (diversité des sources) ;
 - relax_filters: si les filtres ne donnent rien, on relance une fois sans filtre ;
@@ -22,6 +22,7 @@ from typing import TypedDict
 from langgraph.graph import END, START, StateGraph
 
 from app.services.embeddings import EmbeddingService
+from app.services.opening_names import with_english_name
 from app.services.vector_store import MilvusVectorStore
 
 _ECO_RE = re.compile(r"^[A-E]\d{0,2}$")
@@ -57,7 +58,7 @@ def build_vector_search_graph(embedder: EmbeddingService, store: MilvusVectorSto
         return {"filter_expr": " and ".join(clauses), "filters_relaxed": False}
 
     async def embed_query(state: SearchState) -> SearchState:
-        vector = await asyncio.to_thread(embedder.embed_query, state["query"])
+        vector = await asyncio.to_thread(embedder.embed_query, with_english_name(state["query"]))
         return {"query_vector": vector}
 
     async def search(state: SearchState) -> SearchState:

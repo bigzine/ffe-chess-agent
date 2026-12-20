@@ -12,7 +12,7 @@ from pymongo.errors import ServerSelectionTimeoutError
 
 from app.core.config import Settings
 from app.services.errors import YouTubeNotConfiguredError, YouTubeQuotaError, YouTubeTimeoutError
-from app.services.opening_names import parse_opening
+from app.services.opening_names import parse_opening, with_english_name
 from app.services.video_cache import VideoCache
 from app.services.youtube import YouTubeService, _next_quota_reset, parse_duration
 
@@ -246,3 +246,15 @@ def test_endpoint_without_key_and_quota(client):
     client.app.state.youtube = service(FakeHttp(status=403, error=error))
     r = client.get("/api/v1/videos/Sicilian%20Defense")
     assert r.status_code == 503 and int(r.headers["Retry-After"]) > 0
+
+
+@pytest.mark.parametrize(("question", "expected"), [
+    ("gambit dame refusé idées", "Queen's Gambit : gambit dame refusé idées"),
+    ("plans dans la sicilienne", "Sicilian Defense : plans dans la sicilienne"),
+    # Nom anglais déjà présent (requêtes du coach), aucune ouverture, ou mots trop courants : inchangé
+    ("Sicilian Defense (B27) quels coups ?", "Sicilian Defense (B27) quels coups ?"),
+    ("comment contrôler le centre ?", "comment contrôler le centre ?"),
+    ("que fait le roi avec son pion ?", "que fait le roi avec son pion ?"),
+])
+def test_search_query_gets_the_english_name(question, expected):
+    assert with_english_name(question) == expected

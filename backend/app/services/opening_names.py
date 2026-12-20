@@ -134,6 +134,23 @@ def parse_opening(name: str) -> OpeningQuery:
     return OpeningQuery(family, variation, family_fr, variation_fr, tuple(dict.fromkeys(keys)), variation_keys)
 
 
+# Trop proches du langage courant (« une défense moderne », « le roi et son pion ») pour enrichir une question
+_AMBIGUOUS = {"Modern Defense", "King's Pawn Game", "Queen's Pawn Game"}
+
+
+def with_english_name(question: str) -> str:
+    """Ajoute le nom anglais de l'ouverture citée : « gambit dame refusé » → « Queen's Gambit : … ».
+
+    Les articles Wikichess sont en anglais ; sans ce nom, « gambit dame refusé » ramenait le gambit du roi.
+    """
+    entry, _ = _find_family(question)
+    if entry is None or entry[0] in _AMBIGUOUS or contains(words(question), key_words(entry[0])):
+        return question
+    # « Accepted » / « Declined » rapprochent le gambit dame du gambit du roi : la famille suffit
+    family = re.sub(r" (Accepted|Declined)$", "", entry[0])
+    return f"{family} : {question}"
+
+
 def _without_gambit(keys: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(k for k in keys if k != "gambit") or keys
 

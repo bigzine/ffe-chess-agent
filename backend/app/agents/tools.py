@@ -14,6 +14,7 @@ import chess
 from app.services.errors import ExternalServiceError, InvalidFenError
 from app.services.fen import parse_fen
 from app.services.lichess import LichessExplorerService
+from app.services.move_facts import describe_move, describe_san, describe_tension
 from app.services.notation import to_french
 from app.services.stockfish_engine import StockfishService
 from app.services.youtube import YouTubeService
@@ -123,12 +124,12 @@ async def execute_tool(name: str, tool_input: dict, ctx: ToolContext) -> tuple[s
         if name == "get_theory_moves":
             board = parse_fen(tool_input["fen"])
             result = await ctx.lichess.explore(board, max_moves=6, top_games=2)
-            return _dump(_theory_summary(result)), []
+            return _dump(_theory_summary(result, board)), []
 
         if name == "evaluate_position":
             board = parse_fen(tool_input["fen"])
             evaluation = await ctx.stockfish.evaluate(board, depth=ctx.engine_depth, lines=3)
-            return evaluation.model_dump_json(exclude_none=True), []
+            return _dump(_evaluation(evaluation, board)), []
 
         if name == "analyze_move":
             board = ctx.board.copy()
@@ -138,17 +139,20 @@ async def execute_tool(name: str, tool_input: dict, ctx: ToolContext) -> tuple[s
                 legal = " ".join(sorted(board.san(m) for m in board.legal_moves))
                 raise ToolError(f"Coup '{tool_input['move']}' illégal ou mal écrit. Coups légaux : {legal}") from exc
             san = board.san(move)
+            facts = describe_move(board, move)
             board.push(move)
             evaluation = await ctx.stockfish.evaluate(board, depth=ctx.engine_depth, lines=2)
             theory = await ctx.lichess.explore(board, max_moves=3, top_games=0)
             return _dump({
                 "move": san,
                 "move_fr": to_french(san),
+                "faits": facts,
                 "fen_after": board.fen(),
+                "position_after": describe_tension(board),
                 "in_theory": bool(theory.moves) or theory.total_games > 0,
                 "master_games_after_move": theory.total_games,
                 "opening_after_move": theory.opening.model_dump() if theory.opening else None,
-                "evaluation_after_move": evaluation.model_dump(exclude_none=True),
+                "evaluation_after_move": _evaluation(evaluation, board),
             }), []
 
         if name == "search_opening_knowledge":
@@ -178,13 +182,22 @@ async def execute_tool(name: str, tool_input: dict, ctx: ToolContext) -> tuple[s
         raise ToolError(f"Service indisponible : {exc.message}") from exc
 
 
-def _theory_summary(result) -> dict:
+def _evaluation(evaluation, board: chess.Board) -> dict:
+    """Évaluation Stockfish complétée par les faits vérifiés sur chaque coup proposé."""
+    data = evaluation.model_dump(exclude_none=True)
+    for move in data.get("top_moves", []):
+        move["faits"] = describe_san(board, move["san"])
+    return data
+
+
+def _theory_summary(result, board: chess.Board) -> dict:
     return {
         "opening": result.opening.model_dump() if result.opening else None,
         "total_master_games": result.total_games,
         "moves": [
             {"san": m.san, "san_fr": to_french(m.san), "games": m.games, "white_pct": m.white_pct, "draw_pct": m.draw_pct,
-             "black_pct": m.black_pct, "opening": m.opening.name if m.opening else None}
+             "black_pct": m.black_pct, "opening": m.opening.name if m.opening else None,
+             "faits": describe_san(board, m.san)}
             for m in result.moves
         ],
         "reference_games": [

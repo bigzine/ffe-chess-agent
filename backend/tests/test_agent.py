@@ -132,7 +132,7 @@ async def test_theory_position_answers_without_tools_and_saves_history():
     assert final["reply"].startswith("Les maîtres jouent")
     assert deps.stockfish.calls == []  # en théorie : pas de moteur
     request = llm.requests[0]
-    assert request["model"] == "claude-haiku-5-5"
+    assert request["model"] == "claude-sonnet-5-5"
     assert request["system"] == SYSTEM_PROMPT
     assert request["output_config"] == {"effort": "low"}
     assert all(t["strict"] for t in request["tools"])

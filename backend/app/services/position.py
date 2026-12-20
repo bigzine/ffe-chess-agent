@@ -13,7 +13,7 @@ import chess
 
 from app.services.errors import InvalidFenError
 
-_PIECE_VALUES = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9}
+PIECE_VALUES = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9}
 _PIECE_NAMES_FR = {chess.PAWN: "pions", chess.KNIGHT: "cavaliers", chess.BISHOP: "fous",
                    chess.ROOK: "tours", chess.QUEEN: "dames"}
 
@@ -61,8 +61,8 @@ def ascii_board(board: chess.Board) -> str:
 def material_balance(board: chess.Board) -> int:
     """Différence de matériel en points (positif = avantage blanc)."""
     return sum(
-        _PIECE_VALUES[pt] * (len(board.pieces(pt, chess.WHITE)) - len(board.pieces(pt, chess.BLACK)))
-        for pt in _PIECE_VALUES
+        PIECE_VALUES[pt] * (len(board.pieces(pt, chess.WHITE)) - len(board.pieces(pt, chess.BLACK)))
+        for pt in PIECE_VALUES
     )
 
 
@@ -75,8 +75,8 @@ def describe_balance(diff: int) -> str:
 def material_summary(board: chess.Board) -> str:
     parts, totals = [], {}
     for color, label in ((chess.WHITE, "Blancs"), (chess.BLACK, "Noirs")):
-        counts = {pt: len(board.pieces(pt, color)) for pt in _PIECE_VALUES}
-        totals[color] = sum(_PIECE_VALUES[pt] * n for pt, n in counts.items())
+        counts = {pt: len(board.pieces(pt, color)) for pt in PIECE_VALUES}
+        totals[color] = sum(PIECE_VALUES[pt] * n for pt, n in counts.items())
         detail = ", ".join(f"{n} {_PIECE_NAMES_FR[pt]}" for pt, n in counts.items() if n)
         parts.append(f"{label} : {detail} (= {totals[color]} points)")
     return "; ".join(parts) + f" → {describe_balance(totals[chess.WHITE] - totals[chess.BLACK])}"

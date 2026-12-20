@@ -36,7 +36,7 @@ x-backend: &backend
     HF_HOME: /models/huggingface
     # Agent : LLM Claude + historique des conversations dans MongoDB
     ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-    ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-haiku-5-5}
+    ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-sonnet-5-5}
     ANTHROPIC_EFFORT: ${ANTHROPIC_EFFORT:-low}
     # Vidéos : API YouTube Data v3 (sans clé, l'agent fonctionne sans vidéos)
     YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}

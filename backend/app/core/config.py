@@ -60,7 +60,7 @@ class Settings(BaseSettings):
     # --- Agent (LLM Claude) ---
     # La clé est lue par le SDK Anthropic depuis ANTHROPIC_API_KEY (jamais écrite dans le code)
     anthropic_api_key: str | None = None
-    anthropic_model: str = "claude-haiku-5-5"
+    anthropic_model: str = "claude-sonnet-5-5"
     # Effort de raisonnement : low suffit pour un coach conversationnel (plus rapide, moins cher)
     anthropic_effort: Literal["low", "medium", "high", "xhigh", "max"] = "low"
     anthropic_max_tokens: int = 16000

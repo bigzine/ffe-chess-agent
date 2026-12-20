@@ -34,6 +34,7 @@ from app.schemas.chess import EvaluationResponse, ExplorerResult
 from app.services.conversation_store import ConversationStore
 from app.services.errors import ExternalServiceError
 from app.services.lichess import LichessExplorerService
+from app.services.move_facts import describe_san, describe_tension
 from app.services.notation import clean_llm_text, to_french
 from app.services.position import describe_balance, describe_position
 from app.services.stockfish_engine import StockfishService
@@ -311,7 +312,8 @@ def build_turn_content(state: CoachState) -> str:
                                                     else " (c'est à son adversaire de jouer).")
     else:
         player = f"Camp de l'élève non précisé : on suppose qu'il joue {label[to_move]}, le camp au trait."
-    parts = [f"<position>\n{player}\n{describe_position(board)}\n</position>"]
+    parts = [f"<position>\n{player}\n{describe_position(board)}\n"
+             + "\n".join(describe_tension(board)) + "\n</position>"]
 
     theory = state.get("theory")
     if theory is None:
@@ -324,7 +326,8 @@ def build_turn_content(state: CoachState) -> str:
         for m in theory.moves:
             lines.append(f"- {_fr(m.san)} : {m.games} parties ({round(100 * m.games / max(theory.total_games, 1))} %), "
                          f"Blancs {m.white_pct} % / nulle {m.draw_pct} % / Noirs {m.black_pct} %"
-                         + (f", mène à : {m.opening.name}" if m.opening else ""))
+                         + (f", mène à : {m.opening.name}" if m.opening else "")
+                         + f"\n  faits : {describe_san(board, m.san)}")
         for g in theory.top_games:
             lines.append(f"Partie de référence : {g.white} – {g.black} ({g.year}) {g.url}")
         parts.append("<theorie_lichess>\n" + "\n".join(lines) + "\n</theorie_lichess>")
@@ -332,7 +335,8 @@ def build_turn_content(state: CoachState) -> str:
     engine = state.get("engine")
     if engine is not None and engine.score is not None:
         lines = [f"Évaluation (profondeur {engine.depth}, point de vue des Blancs) : {engine.score.label}"]
-        lines += [f"- {_fr(m.san)} : {m.score.label}" + _line_details(m) for m in engine.top_moves]
+        lines += [f"- {_fr(m.san)} : {m.score.label}" + _line_details(m)
+                  + f"\n  faits : {describe_san(board, m.san)}" for m in engine.top_moves]
         parts.append("<moteur>\n" + "\n".join(lines) + "\n</moteur>")
     elif engine is not None and engine.game_over:
         parts.append(f"<moteur>Partie terminée : {engine.game_over}</moteur>")
