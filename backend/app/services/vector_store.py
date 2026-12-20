@@ -73,6 +73,13 @@ class MilvusVectorStore:
         self.client.flush(self.collection)
         return int(result.get("upsert_count", len(rows)))
 
+    def contains(self, ids: list[str]) -> bool:
+        """Vrai si tous ces passages sont indexés (faux après une ingestion interrompue)."""
+        if not self.client.has_collection(self.collection):
+            return False
+        self.client.load_collection(self.collection)
+        return len(self.client.get(self.collection, ids=ids, output_fields=["id"])) == len(ids)
+
     def count(self) -> int:
         stats = self.client.get_collection_stats(self.collection)
         return int(stats.get("row_count", 0))

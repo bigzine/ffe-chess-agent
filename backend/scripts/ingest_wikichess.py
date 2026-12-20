@@ -2,7 +2,9 @@
 
 Étapes : lecture du JSON -> découpage en chunks -> embeddings -> upsert dans Milvus.
 
-Usage (conteneurs lancés avec `docker compose up -d`) :
+Lancé automatiquement par le service `ingest` de docker-compose (option --if-needed).
+
+Usage manuel (conteneurs lancés avec `docker compose up -d`) :
     docker compose exec backend python -m scripts.ingest_wikichess
     docker compose exec backend python -m scripts.ingest_wikichess --recreate   # repart de zéro
     docker compose exec backend python -m scripts.ingest_wikichess --dry-run    # chunking seul
@@ -33,6 +35,7 @@ def main() -> None:
     parser.add_argument("--max-chars", type=int, default=600, help="Taille maximale d'un chunk")
     parser.add_argument("--overlap", type=int, default=1, help="Phrases de chevauchement entre chunks")
     parser.add_argument("--recreate", action="store_true", help="Supprime et recrée la collection")
+    parser.add_argument("--if-needed", action="store_true", help="Ne fait rien si la collection est déjà complète")
     parser.add_argument("--dry-run", action="store_true", help="Affiche les chunks sans rien indexer")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
@@ -49,8 +52,13 @@ def main() -> None:
         return
 
     settings = get_settings()
-    embedder = EmbeddingService(settings)
     store = MilvusVectorStore(settings)
+    if args.if_needed and not args.recreate and store.contains([c.id for c in chunks]):
+        logger.info("Collection '%s' déjà complète : rien à faire.", store.collection)
+        store.close()
+        return
+
+    embedder = EmbeddingService(settings)
 
     start = time.perf_counter()
     vectors = embedder.embed_documents([c.embedding_text for c in chunks])

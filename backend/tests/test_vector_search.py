@@ -3,6 +3,8 @@
 import pytest
 
 from app.agents.vector_search_graph import build_vector_search_graph
+from app.core.config import Settings
+from app.services.vector_store import MilvusVectorStore
 
 
 def _hit(article_id, score, chunk=0, eco="B20", opening="Sicilian defense"):
@@ -121,3 +123,24 @@ async def test_exact_fen_filter_ignores_score_threshold():
     final = await _run(store, query="plans", fen=fen)
     assert [r["id"] for r in final["results"]] == ["a#0"]
     assert final["filters_relaxed"] is False
+
+
+@pytest.mark.parametrize(("exists", "stored", "expected"), [
+    (False, [], False),
+    (True, ["a#0"], False),  # ingestion interrompue : il faut réindexer
+    (True, ["a#0", "a#1"], True),
+])
+def test_store_contains_detects_incomplete_collection(exists, stored, expected):
+    class FakeClient:
+        def has_collection(self, name):
+            return exists
+
+        def load_collection(self, name):
+            pass
+
+        def get(self, name, ids, output_fields):
+            return [{"id": i} for i in ids if i in stored]
+
+    store = MilvusVectorStore(Settings())
+    store._client = FakeClient()
+    assert store.contains(["a#0", "a#1"]) is expected

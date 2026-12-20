@@ -3,6 +3,7 @@ import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@a
 import { TestBed } from '@angular/core/testing';
 
 import { ChatStore } from './chat.store';
+import { EXAMPLES } from './examples';
 import { GameStore } from './game.store';
 import { MOVES_DEBOUNCE, PositionStore } from './position.store';
 
@@ -35,6 +36,17 @@ describe('GameStore', () => {
     game.play('c7c5');
     expect(game.canRedo()).toBe(false);
     expect(game.history().map((m) => m.sanFr)).toEqual(['e4', 'c5']);
+  });
+
+  it.each(EXAMPLES)("charge l'exemple « $label »", ({ moves }) => {
+    game.load(moves);
+    expect(game.history()).toHaveLength(moves.length);
+  });
+
+  it('annonce le mat de Légal', () => {
+    game.load(EXAMPLES.find((e) => e.label === 'Mat de Légal')!.moves);
+    for (const uci of ['f3e5', 'g4d1', 'c4f7', 'e8e7', 'c3d5']) expect(game.play(uci)).toBe(true);
+    expect(game.result()).toContain('Blancs gagnent');
   });
 
   it('annonce le mat', () => {

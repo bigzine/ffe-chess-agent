@@ -1,5 +1,6 @@
 import { Component, computed, inject } from '@angular/core';
 
+import { EXAMPLES, Example } from '../core/examples';
 import { GameStore } from '../core/game.store';
 
 /** Coups joués et navigation dans la partie. */
@@ -31,7 +32,12 @@ import { GameStore } from '../core/game.store';
         }
       </ol>
     } @else {
-      <p class="hint">Joue un coup sur l'échiquier, ou choisis un coup conseillé.</p>
+      <div class="examples">
+        <span>Joue un coup, ou pars d'une position :</span>
+        @for (example of examples; track example.label) {
+          <button type="button" (click)="load(example)">{{ example.label }}</button>
+        }
+      </div>
     }
   `,
   styles: `
@@ -48,11 +54,14 @@ import { GameStore } from '../core/game.store';
     .move { border: 0; background: none; padding: 4px 6px; border-radius: 5px; font-weight: 600; }
     .move:hover { background: var(--paper-2); }
     .move.current { background: var(--ink); color: var(--paper); }
-    .hint { margin: 12px 0 0; color: var(--soft); }
+    .examples { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 12px; }
+    .examples span { color: var(--soft); }
+    .examples button { border: 1px solid var(--line); background: var(--card); border-radius: 16px; padding: 5px 12px; }
   `,
 })
 export class MoveList {
   protected readonly game = inject(GameStore);
+  protected readonly examples = EXAMPLES;
   protected readonly rows = computed(() => {
     const rows: { number: number; moves: { ply: number; san: string }[] }[] = [];
     this.game.history().forEach((move, i) => {
@@ -61,4 +70,9 @@ export class MoveList {
     });
     return rows;
   });
+
+  protected load(example: Example): void {
+    this.game.playerColor.set(example.side);
+    this.game.load(example.moves);
+  }
 }

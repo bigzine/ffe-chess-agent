@@ -37,45 +37,42 @@ ffe-chess-agent/
 │   ├── Dockerfile
 │   └── requirements.txt
 ├── frontend/           # Application Angular, servie par nginx
-├── docs/               # Note d'étude MCP, schémas d'architecture, faisabilité
+├── docs/               # Installation, démonstration, étude MCP
 ├── docker-compose.yml
 └── .env.example
 ```
 
 ## Démarrage rapide
 
-Prérequis : Git, Docker Desktop (Docker Compose v2).
+Prérequis : Git et Docker Desktop (Compose v2), avec au moins 6 Go de mémoire pour Docker.
 
 ```bash
+git clone https://github.com/bigzine/ffe-chess-agent.git
+cd ffe-chess-agent
 cp .env.example .env
-docker compose up --build
 ```
 
-Interface : http://localhost:4200 (port modifiable avec `FRONTEND_PORT`). Vérification de l'API :
+Renseigner `ANTHROPIC_API_KEY` (coach) et `YOUTUBE_API_KEY` (vidéos) dans `.env`, puis :
 
 ```bash
-curl http://localhost:8000/api/v1/healthcheck
-# {"status":"ok","service":"ffe-chess-agent-api","version":"0.5.0","environment":"development"}
+docker compose up -d --build --wait
 ```
 
-Clé du LLM : renseigner `ANTHROPIC_API_KEY` dans `.env` (jamais dans Git), puis `docker compose up -d backend`.
-Sans clé, l'agent répond quand même avec la théorie, le moteur et les sources, sans texte du coach
-(`reply: null` et un avertissement).
+Le premier démarrage prend 5 à 15 min : construction des images, téléchargement du modèle d'embedding (~1,2 Go) et
+indexation automatique de Wikichess. L'application est ensuite sur **http://localhost:4200** et la documentation de
+l'API sur http://localhost:8000/docs.
 
-Vidéos : créer une clé dans [Google Cloud](https://console.cloud.google.com) (activer « YouTube Data API v3 », puis
-Identifiants → Clé API, restreinte à cette API) et renseigner `YOUTUBE_API_KEY` dans `.env`. Sans clé, l'agent
-fonctionne sans vidéos et le signale dans `warnings`.
-
-Indexation de la base de connaissances (à faire une fois, les données persistent dans un volume Docker) :
+Vérifier que tous les services communiquent :
 
 ```bash
-docker compose exec backend python -m scripts.ingest_wikichess --recreate
+docker compose exec backend python -m scripts.check_stack
 ```
 
-> Au premier lancement, le modèle d'embedding (~1,2 Go) est téléchargé dans le volume `hf_cache`.
-> Docker Desktop doit disposer d'au moins 6 Go de RAM (Milvus + modèle en bfloat16).
+Sans clé Anthropic, l'application donne quand même la théorie, le moteur et les vidéos, mais pas de texte du coach ; sans
+clé YouTube, pas de vidéos.
 
-Documentation interactive de l'API : http://localhost:8000/docs
+- [Installation et exploitation](docs/installation.md) : clés, ports, volumes, arrêt, dépannage
+- [Démonstration client](docs/demonstration.md) : scénario, positions et plan de secours
 
 ## Interface Angular
 
@@ -162,7 +159,7 @@ et un champ `context` numéroté, prêt à être injecté dans le prompt du LLM 
 2. `app/services/chunking.py` : découpage par phrases (≤ 600 caractères, chevauchement d'une phrase,
    sans couper sur les numéros de coups) + **en-tête de contexte** vectorisé avec chaque passage
    (famille, nom français de la variante, ECO, coups) → 71 chunks.
-3. `scripts/ingest_wikichess.py` : embeddings **Qwen3-Embedding-0.6B** (multilingue, 1024 dim.,
+3. `scripts/ingest_wikichess.py` (lancé par le service `ingest` au premier démarrage) : embeddings **Qwen3-Embedding-0.6B** (multilingue, 1024 dim.,
    normalisés) puis upsert dans Milvus (index HNSW, similarité cosinus). Identifiants déterministes :
    relancer le script ne crée pas de doublons.
 
@@ -308,7 +305,7 @@ backend/
 └── datasets/wikichess/     # Jeu de données collecté (JSON versionné)
 ```
 
-Services Docker : `frontend` (nginx, qui relaie `/api` vers l'API), `backend`, `milvus` (+ `etcd`, `minio`), `mongodb`. Dans le réseau Docker, l'API joint Milvus
+Services Docker : `frontend` (nginx, qui relaie `/api` vers l'API), `backend`, `ingest` (indexation, s'arrête une fois terminée), `milvus` (+ `etcd`, `minio`), `mongodb`. Dans le réseau Docker, l'API joint Milvus
 par son nom de service (`MILVUS_URI=http://milvus:19530`) et attend qu'il soit *healthy* pour démarrer.
 
 ## Configuration
@@ -332,4 +329,5 @@ cd frontend && npm ci && npm test
 - [x] Étape 4 — Agent LangGraph (Claude + outils Lichess / Stockfish / Milvus) et historique MongoDB
 - [x] Étape 5 — Vidéos YouTube : endpoint `/videos/{opening}` et nœud `find_videos` du graphe
 - [x] Étape 6 — Interface Angular : échiquier interactif, coups conseillés, coach et vidéos
+- [x] Étape 7 — Conteneurisation complète, installation vérifiée à neuf, scénario de démonstration
 - [ ] Étude de conception : serveur MCP vidéo → FEN (note, architecture, faisabilité)

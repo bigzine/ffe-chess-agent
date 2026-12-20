@@ -1,60 +1,80 @@
 # Orchestration locale du POC FFE Chess Agent.
-# Services : frontend Angular (nginx), backend FastAPI (agent LangGraph), Milvus (standalone, avec
-# etcd et MinIO) et MongoDB (historique des conversations).
+#
+#   docker compose up -d --build --wait     démarre tout et rend la main quand l'application est prête
+#
+# Ordre de démarrage : etcd + minio → milvus → ingest (indexe Wikichess, puis s'arrête) → backend → frontend.
+# Les données sont dans des volumes nommés : « docker compose down » les garde, « down -v » les efface.
+# Les ports ne sont ouverts que sur cette machine (127.0.0.1) : MongoDB et Milvus n'ont pas de mot de passe.
+
+# Commun à l'API et à l'indexation : même image, même configuration
+x-backend: &backend
+  build:
+    context: ./backend
+  image: ffe-chess-agent/backend:0.5.0
+  env_file:
+    - path: .env
+      required: false
+  environment:
+    APP_NAME: ${APP_NAME:-ffe-chess-agent-api}
+    APP_VERSION: ${APP_VERSION:-0.5.0}
+    APP_ENV: ${APP_ENV:-development}
+    LOG_LEVEL: ${LOG_LEVEL:-info}
+    CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:4200}
+    LICHESS_API_TOKEN: ${LICHESS_API_TOKEN:-}
+    LICHESS_TIMEOUT_SECONDS: ${LICHESS_TIMEOUT_SECONDS:-5}
+    LICHESS_CACHE_TTL_SECONDS: ${LICHESS_CACHE_TTL_SECONDS:-3600}
+    STOCKFISH_DEPTH: ${STOCKFISH_DEPTH:-15}
+    STOCKFISH_THREADS: ${STOCKFISH_THREADS:-2}
+    STOCKFISH_HASH_MB: ${STOCKFISH_HASH_MB:-64}
+    # Dans le réseau Docker, Milvus est joignable par son nom de service
+    MILVUS_URI: http://milvus:19530
+    MILVUS_COLLECTION: ${MILVUS_COLLECTION:-wikichess_openings}
+    EMBEDDING_MODEL: ${EMBEDDING_MODEL:-Qwen/Qwen3-Embedding-0.6B}
+    EMBEDDING_DEVICE: ${EMBEDDING_DEVICE:-cpu}
+    EMBEDDING_DTYPE: ${EMBEDDING_DTYPE:-bfloat16}
+    EMBEDDING_PRELOAD: ${EMBEDDING_PRELOAD:-true}
+    HF_HOME: /models/huggingface
+    # Agent : LLM Claude + historique des conversations dans MongoDB
+    ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-haiku-5-5}
+    ANTHROPIC_EFFORT: ${ANTHROPIC_EFFORT:-low}
+    # Vidéos : API YouTube Data v3 (sans clé, l'agent fonctionne sans vidéos)
+    YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
+    MONGO_URI: mongodb://mongodb:27017
+    MONGO_DB: ${MONGO_DB:-ffe_chess_agent}
+  volumes:
+    # Cache des modèles Hugging Face : téléchargés une seule fois
+    - hf_cache:/models/huggingface
 
 services:
   backend:
-    build:
-      context: ./backend
-    image: ffe-chess-agent/backend:0.5.0
-    container_name: ffe-backend
-    env_file:
-      - path: .env
-        required: false
-    environment:
-      APP_NAME: ${APP_NAME:-ffe-chess-agent-api}
-      APP_VERSION: ${APP_VERSION:-0.5.0}
-      APP_ENV: ${APP_ENV:-development}
-      LOG_LEVEL: ${LOG_LEVEL:-info}
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:4200}
-      LICHESS_API_TOKEN: ${LICHESS_API_TOKEN:-}
-      LICHESS_TIMEOUT_SECONDS: ${LICHESS_TIMEOUT_SECONDS:-5}
-      LICHESS_CACHE_TTL_SECONDS: ${LICHESS_CACHE_TTL_SECONDS:-3600}
-      STOCKFISH_DEPTH: ${STOCKFISH_DEPTH:-15}
-      STOCKFISH_THREADS: ${STOCKFISH_THREADS:-2}
-      STOCKFISH_HASH_MB: ${STOCKFISH_HASH_MB:-64}
-      # Dans le réseau Docker, Milvus est joignable par son nom de service
-      MILVUS_URI: http://milvus:19530
-      MILVUS_COLLECTION: ${MILVUS_COLLECTION:-wikichess_openings}
-      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-Qwen/Qwen3-Embedding-0.6B}
-      EMBEDDING_DEVICE: ${EMBEDDING_DEVICE:-cpu}
-      EMBEDDING_DTYPE: ${EMBEDDING_DTYPE:-bfloat16}
-      EMBEDDING_PRELOAD: ${EMBEDDING_PRELOAD:-true}
-      HF_HOME: /models/huggingface
-      # Agent : LLM Claude + historique des conversations dans MongoDB
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-haiku-5-5}
-      ANTHROPIC_EFFORT: ${ANTHROPIC_EFFORT:-low}
-      # Vidéos : API YouTube Data v3 (sans clé, l'agent fonctionne sans vidéos)
-      YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
-      MONGO_URI: mongodb://mongodb:27017
-      MONGO_DB: ${MONGO_DB:-ffe_chess_agent}
-    volumes:
-      # Cache des modèles Hugging Face : téléchargés une seule fois
-      - hf_cache:/models/huggingface
+    <<: *backend
     ports:
-      - "${API_PORT:-8000}:8000"
+      - "127.0.0.1:${API_PORT:-8000}:8000"
     depends_on:
       milvus:
         condition: service_healthy
       mongodb:
         condition: service_healthy
+      ingest:
+        condition: service_completed_successfully
     restart: unless-stopped
+
+  # Indexe Wikichess au premier démarrage (télécharge le modèle d'embedding, ~1,2 Go). Aux démarrages
+  # suivants, constate que la collection est complète et s'arrête en quelques secondes.
+  ingest:
+    <<: *backend
+    command: ["python", "-m", "scripts.ingest_wikichess", "--if-needed"]
+    healthcheck:
+      disable: true
+    depends_on:
+      milvus:
+        condition: service_healthy
+    restart: "no"
 
   # ------------------------------------------------------------------ Milvus
   etcd:
     image: quay.io/coreos/etcd:v3.5.25
-    container_name: ffe-milvus-etcd
     environment:
       ETCD_AUTO_COMPACTION_MODE: revision
       ETCD_AUTO_COMPACTION_RETENTION: "1000"
@@ -65,30 +85,29 @@ services:
     command: etcd -advertise-client-urls=http://etcd:2379 -listen-client-urls http://0.0.0.0:2379 --data-dir /etcd
     healthcheck:
       test: ["CMD", "etcdctl", "endpoint", "health"]
-      interval: 30s
-      timeout: 20s
-      retries: 3
+      interval: 10s
+      timeout: 10s
+      retries: 6
     restart: unless-stopped
 
   minio:
     image: milvusdb/minio:RELEASE.2024-12-18T13-15-44Z  # miroir officiel Milvus (images MinIO retirées de Docker Hub)
-    container_name: ffe-milvus-minio
     environment:
       MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minioadmin}
       MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minioadmin}
     volumes:
       - minio_data:/minio_data
+    tmpfs: /data  # déclaré par l'image mais inutilisé : évite un volume anonyme
     command: minio server /minio_data --console-address ":9001"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
-      interval: 30s
-      timeout: 20s
-      retries: 3
+      interval: 10s
+      timeout: 10s
+      retries: 6
     restart: unless-stopped
 
   milvus:
     image: milvusdb/milvus:v2.6.27
-    container_name: ffe-milvus
     command: ["milvus", "run", "standalone"]
     security_opt:
       - seccomp:unconfined
@@ -102,25 +121,29 @@ services:
       - milvus_data:/var/lib/milvus
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:9091/healthz"]
-      interval: 30s
+      interval: 10s
       start_period: 90s
-      timeout: 20s
-      retries: 3
+      timeout: 10s
+      retries: 6
     ports:
-      - "${MILVUS_PORT:-19530}:19530"
+      - "127.0.0.1:${MILVUS_PORT:-19530}:19530"
     depends_on:
-      - etcd
-      - minio
+      etcd:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    # Laisse à Milvus le temps d'écrire ses données avant l'arrêt
+    stop_grace_period: 30s
     restart: unless-stopped
 
   # ------------------------------------------------------------------ MongoDB
   mongodb:
     image: mongo:7.0.14
-    container_name: ffe-mongodb
     volumes:
       - mongo_data:/data/db
+    tmpfs: /data/configdb  # idem
     ports:
-      - "${MONGO_PORT:-27017}:27017"
+      - "127.0.0.1:${MONGO_PORT:-27017}:27017"
     healthcheck:
       test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
       interval: 10s
@@ -134,11 +157,11 @@ services:
     build:
       context: ./frontend
     image: ffe-chess-agent/frontend:0.1.0
-    container_name: ffe-frontend
     ports:
-      - "${FRONTEND_PORT:-4200}:8080"
+      - "127.0.0.1:${FRONTEND_PORT:-4200}:8080"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     restart: unless-stopped
 
 volumes:

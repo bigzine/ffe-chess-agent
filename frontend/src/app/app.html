@@ -17,7 +17,7 @@
       @if (position.opening(); as opening) {
         <span class="eco">{{ opening.eco }}</span> <strong>{{ opening.name }}</strong>
       } @else {
-        <strong>Position de départ</strong>
+        <strong>{{ game.ply() ? 'Position hors répertoire' : 'Position de départ' }}</strong>
       }
       <span class="turn">{{ game.result() ?? (game.turn() === 'white' ? 'Trait aux Blancs' : 'Trait aux Noirs') }}</span>
     </div>
